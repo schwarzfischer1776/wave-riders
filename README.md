@@ -1,5 +1,7 @@
 # Wave Riders
 
+**[Play Wave Riders in your browser](https://schwarzfischer1776.github.io/wave-riders/)** · [Start on High Seas](https://schwarzfischer1776.github.io/wave-riders/#high-seas)
+
 Surf a curling wave on **Coast** or race a speedboat along a wall of water on **High Seas**. Wave Riders is an endless, single-player 3D game for keyboard and touch. Each track scores distance and rewards the line you take. Your best scores stay in your browser.
 
 ![A rider gliding down the middle of Coast with a breaking wave to the right](docs/coast.jpg)
