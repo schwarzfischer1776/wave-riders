@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#03192e">
+<title>Wave Riders · Endless Surf</title>
+<meta name="description" content="Carve through the barrels on Coast or launch a racing boat over the swells of High Seas. Two endless 3D ocean runs.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 42'%3E%3Crect width='42' height='42' rx='10' fill='%23051d34'/%3E%3Cpath fill='%23ffde15' d='M3 32C15 30 10 5 31 10L39 18Q24 13 27 24Q29 32 40 30Q22 38 3 32'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="menu">
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" id="symbols"><defs>
+<symbol id="wave" viewBox="0 0 40 34"><path d="M2 28c10-1 10-17 20-21 7-3 13 0 16 6-7-3-13 0-13 5 0 6 6 7 11 5M3 31c9 0 11-2 16-2s11 5 19 0M11 26c6-4 5-11 12-15M19 24q-2-3 0-6"/></symbol>
+<symbol id="boat" viewBox="0 0 40 34"><path d="m3 17 34-4-7 11H9zM13 16l2-7h9l7 5M15 10l-6-3M6 22l-3 1M2 29c7-6 10 4 17-1 7-5 10 5 18-1M19 9v5"/></symbol>
+<symbol id="trophy" viewBox="0 0 24 24"><path d="M6 4h12v5c0 3-2 7-6 7s-6-4-6-7V4zM6 6H2c0 5 2 7 5 7m11-7h4c0 5-2 7-5 7M12 16v4m-5 1h10"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+<symbol id="exitfull" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5M9 20v-5H4"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h9m6 0h3M3 12h3m6 0h9M3 18h10m6 0h2"/><circle cx="15" cy="6" r="2.5"/><circle cx="9" cy="12" r="2.5"/><circle cx="16" cy="18" r="2.5"/></symbol>
+<symbol id="keys" viewBox="0 0 28 24"><rect x="1" y="4" width="26" height="16" rx="3"/><path d="M6 9h.2M10 9h.2M14 9h.2M18 9h.2M22 9h.2M6 12.5h.2M10 12.5h.2M14 12.5h.2M18 12.5h.2M22 12.5h.2M9 16h10"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4q0-2 2-1l14 8q1.6 1 0 2L7 21q-2 1-2-1Z"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><path stroke-width="4" stroke-linecap="butt" d="M8 4v16M16 4v16"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 22 3 13C-4 5 6-2 12 6 18-2 28 5 21 13Z"/></symbol>
+</defs></svg>
+<canvas id="world" aria-label="Wave Riders 3D game"></canvas>
+<main id="menu">
+ <div class="cover" id="coastArt"></div><div class="cover" id="seaArt"></div><div id="wash"></div>
+ <div id="stack">
+  <h1><img src="logo.png" alt="Wave Riders" draggable="false"></h1>
+  <div id="selection">
+   <div id="selectLabel">Select track</div>
+   <div id="tracks" role="group" aria-labelledby="selectLabel">
+    <button id="coast" aria-pressed="true"><svg><use href="#wave"/></svg><span>Coast</span></button>
+    <button id="high" aria-pressed="false"><svg><use href="#boat"/></svg><span>High Seas</span></button>
+   </div>
+   <button id="start" class="cta"><svg><use href="#play"/></svg><span>Start ride</span><kbd>Enter</kbd></button>
+   <div id="record"><svg><use href="#trophy"/></svg>Personal best <strong id="best">0</strong></div>
+  </div>
+ </div>
+ <div id="utilities">
+  <button id="help"><svg><use href="#keys"/></svg>Controls</button>
+  <button id="settings" title="Coast settings (G)"><svg><use href="#tune"/></svg>Settings</button>
+ </div>
+</main>
+<div id="hud" hidden>
+ <div class="stats"><div id="courseName">Coast</div><div id="score">0</div><div class="lives"><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></div></div>
+ <div id="mileage"><span id="meters">0</span> <small>m</small></div>
+ <div id="pace"><span id="speed">0</span> <small>km/h</small><div class="speedline"><div id="meter"></div></div></div>
+ <div id="forces" hidden>
+  <div id="forceDial" role="group" aria-label="G-force">
+   <svg viewBox="0 0 116 64" aria-hidden="true">
+    <path d="M6 57a52 52 0 0 1 104 0M6 57h104" stroke="#dcf6ff" stroke-opacity=".68" stroke-width="1.5"/>
+    <path d="M20 57a38 38 0 0 1 76 0M28 57a30 30 0 0 1 60 0M41 57a17 17 0 0 1 34 0M58 6v51" stroke="#dcf6ff" stroke-width="1.25" stroke-opacity=".42"/>
+    <path d="M58 5v6M6 57h5M105 57h5M21.2 20.2l4.3 4.3m65 0 4.3-4.3M10 37l3 1.3M38 9l1.3 3m37.4 0L78 9m25 29.3 3-1.3" stroke="#f6fcff"/>
+    <path id="forceLine" d="M58 57V40" stroke-width="3"/>
+    <circle id="forceDot" cx="58" cy="40" r="5.6" fill="currentColor" stroke="#062135" stroke-width="1.5"/>
+   </svg>
+   <div><span id="forceValue">1.0</span> <small>g</small></div>
+  </div>
+  <div id="forcePeaks" hidden>
+   <div class="impact-label">Impact <b id="impactValue"></b></div>
+   <table aria-label="Peak joint loads in g">
+    <thead><tr><th>Peak g</th><th scope="col">Left</th><th scope="col">Right</th></tr></thead>
+    <tbody>
+     <tr><th scope="row">Shoulder</th><td id="shoulderL"></td><td id="shoulderR"></td></tr>
+     <tr><th scope="row">Hip</th><td id="hipL"></td><td id="hipR"></td></tr>
+    </tbody>
+   </table>
+   <div id="jointKey" hidden>× Joint failed</div>
+  </div>
+ </div>
+ <div id="condition"></div><div id="toast"></div><div id="tip"></div><div id="hurt"></div>
+ <div id="touch">
+  <div><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button></div>
+  <div><button data-key="shift">Lean</button><button data-key="down">Brake</button><button data-key="jump">Jump</button><button data-key="up" id="throttle">Drive</button></div>
+ </div>
+</div>
+<section id="results" aria-labelledby="resultTitle" aria-live="polite" hidden>
+ <header>
+  <div class="result-course">Coast<span id="resultBest" hidden> · New best</span></div>
+  <h2 id="resultTitle">Wipeout</h2>
+  <div class="result-score"><span id="resultScore">0</span> <small>pts</small></div>
+ </header>
+ <footer>
+  <dl>
+   <div><dt>Distance</dt><dd><span id="resultDistance">0</span> <small>m</small></dd></div>
+   <div><dt>Top speed</dt><dd><span id="resultSpeed">0</span> <small>km/h</small></dd></div>
+   <div><dt>Close passes</dt><dd id="resultPasses">0</dd></div>
+   <div><dt>Barrels</dt><dd id="resultBarrels">0</dd></div>
+  </dl>
+  <div class="result-actions">
+   <button id="retry" aria-keyshortcuts="R"><kbd aria-hidden="true">R</kbd>Retry</button>
+   <button id="resultSettings" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Settings</button>
+   <button id="resultTracks" aria-keyshortcuts="T"><kbd aria-hidden="true">T</kbd>Tracks</button>
+  </div>
+ </footer>
+</section>
+<div id="tools">
+ <button id="view" aria-label="Switch camera" title="Camera (C)" hidden><svg><use href="#camera"/></svg></button>
+ <button id="sound" aria-label="Mute sound" title="Sound (M)"><svg><use href="#volume"/></svg></button>
+ <button id="fullscreen" aria-label="Full screen" title="Full screen (F)"><svg><use href="#full"/></svg></button>
+ <button id="pause" aria-label="Pause" title="Pause (P)" hidden><svg><use href="#stop"/></svg></button>
+</div>
+<dialog id="panel" aria-labelledby="panelTitle"><div id="inside">
+ <button id="close" aria-label="Close"><svg><use href="#x"/></svg></button>
+ <div id="kicker"></div><h2 id="panelTitle"></h2>
+ <div id="content"></div><div id="actions"></div>
+</div></dialog>
+<div id="notice" hidden></div>
+<script type="module" src="main.js"></script>
+</body></html>
