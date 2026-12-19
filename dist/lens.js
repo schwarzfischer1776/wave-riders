@@ -33,110 +33,186 @@ export function makeLens(camera){
  }));
  wash.name='Surface wash';wash.renderOrder=90;wash.frustumCulled=false;root.add(wash);
 
- // One instanced draw for glancing foam, water beads and rising bubbles.
- const pool=Array.from({length:400},()=>({life:0}));
- const geom=new T.InstancedBufferGeometry().copy(wash.geometry);
- const state=new T.InstancedBufferAttribute(new Float32Array(pool.length*4),4).setUsage(T.DynamicDrawUsage);
- const shape=new T.InstancedBufferAttribute(new Float32Array(pool.length*4),4).setUsage(T.DynamicDrawUsage);
- geom.setAttribute('particle',state);geom.setAttribute('shape',shape);
  const aspect={value:1};
- const fan=new T.Mesh(geom,new T.ShaderMaterial({
-   ...overlay,uniforms:{aspect},
-   vertexShader:`attribute vec4 particle,shape;uniform float aspect;
-     varying vec2 uvDrop;varying float strength,kind;
-     void main(){
-       uvDrop=position.xy;strength=particle.w;kind=shape.w;
-       vec2 along=shape.xy,across=vec2(along.y,-along.x);
-       vec2 d=(across*position.x+along*position.y*shape.z)*particle.z;
-       gl_Position=vec4(particle.xy+d*vec2(1./aspect,1.),0.,1.);
-     }`,
-   fragmentShader:`varying vec2 uvDrop;varying float strength,kind;
-     void main(){
-       float r=dot(uvDrop,uvDrop);
-       if(r>=1.)discard;
-       float a=1.-smoothstep(.1,1.,r);
-       vec3 c=vec3(.87,.99,1.);
-       if(kind>.5){
-         float rim=smoothstep(.3,.82,r)*(1.-smoothstep(.8,1.,r));
-         vec2 h=uvDrop-vec2(-.26,.45);
-         float glint=1.-smoothstep(.01,.12,dot(h,h));
-         c=mix(vec3(.07,.38,.48),vec3(.92,1.,1.),clamp(.65-.6*uvDrop.y+glint,0.,1.));
-         a=.12*a+.54*rim+.82*glint;
-       }
-       gl_FragColor=vec4(c,strength*a);
-     }`
- }));
- fan.name='Rail mist';fan.frustumCulled=false;fan.renderOrder=91;root.add(fan);
- let ride=null,last=0,under=false,transition=0,cursor=0,carry=0,landing=0,seed=13;
- function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
- function clear(){
-   root.visible=false;ride=null;transition=cursor=carry=0;
-   for(const p of pool)p.life=0;
+ // Two instanced draws. For mist, shape is flight direction and stretch.
+ // For beads, the same quad is upright with a slightly irregular outline.
+ function layer(name,capacity,order,fragmentShader,uniforms={}){
+   const geom=new T.InstancedBufferGeometry().copy(wash.geometry);
+   const attribute=()=>new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
+   const state=attribute(),shape=attribute();
+   geom.setAttribute('particle',state);geom.setAttribute('shape',shape);
+   const mesh=new T.Mesh(geom,new T.ShaderMaterial({
+     ...overlay,uniforms:{aspect,...uniforms},
+     vertexShader:`attribute vec4 particle,shape;uniform float aspect;
+       varying vec2 uvDrop;varying float strength,kind;
+       void main(){
+         uvDrop=position.xy;strength=particle.w;kind=shape.w;
+         vec2 along=shape.xy,across=vec2(along.y,-along.x);
+         vec2 d=(across*position.x+along*position.y*shape.z)*particle.z;
+         gl_Position=vec4(particle.xy+d*vec2(1./aspect,1.),0.,1.);
+       }`,fragmentShader
+   }));
+   mesh.name=name;mesh.frustumCulled=false;mesh.renderOrder=order;root.add(mesh);
+   return {mesh,
+     clear(){geom.instanceCount=0;mesh.visible=false},
+     add(x,y,r,alpha,dx,dy,stretch,kind){
+       if(geom.instanceCount>=capacity||alpha<=.002||abs(x)>1.16||abs(y)>1.22)return;
+       const i=geom.instanceCount++;
+       state.setXYZW(i,x,y,r,alpha);
+       shape.setXYZW(i,dx,dy,stretch,kind);
+     },
+     finish(){
+       mesh.visible=geom.instanceCount>0;
+       if(mesh.visible)state.needsUpdate=shape.needsUpdate=true;
+     }};
  }
- function launch(kind,side,power){
-   const p=pool[cursor++%pool.length],size=random()**3;
-   p.kind=kind;p.x=side*(.57+.45*random());p.y=-1.05+random()*.23;
-   p.vx=-side*(.15+.93*random());p.vy=(1.1+3.45*random())*(.63+.74*power);
-   p.r=.003+.016*size;p.alpha=.42+.42*random();p.life=.2+.33*random();
-   if(kind===1){
-     p.x=side*(.32+.67*random());p.y=1.94*random()-1;
-     p.vy=-.03-.19*size;p.vx*=.025;
-     p.r=.009+.033*size;p.life=.42+random()*.72;
-   }else if(kind===2){
-     p.x=side*(.21+.82*random());p.y=-1.02+.56*random();
-     p.vy=.8+1.5*random();p.vx*=.11;
-     p.r=.006+.027*size;p.life=.6+.72*random();
+ const fan=layer('Rail mist',1400,91,`
+   varying vec2 uvDrop;varying float strength,kind;
+   void main(){
+     vec2 p=uvDrop;
+     p.x*=1.+.32*p.y;
+     float r=dot(p,p);
+     if(r>=1.)discard;
+     float a=1.-smoothstep(.04,1.,r);
+     vec3 c=mix(vec3(.64,.93,1.),vec3(.99,1.,1.),a);
+     if(kind>1.5){
+       float rim=smoothstep(.3,.82,r)*(1.-smoothstep(.8,1.,r));
+       float glint=1.-smoothstep(.04,.31,length(p-vec2(-.26,.45)));
+       c=mix(vec3(.07,.38,.48),vec3(.92,1.,1.),clamp(.65-.6*p.y+glint,0.,1.));
+       a=.12*a+.54*rim+.82*glint;
+     }else if(kind>.5){
+       a*=a;
+     }
+     gl_FragColor=vec4(c,strength*a);
+   }`);
+ const frame={value:null},resolution={value:new T.Vector2()},origin=new T.Vector2();
+ const beads=layer('Lens droplets',180,92,`
+   varying vec2 uvDrop;varying float strength,kind;
+   uniform sampler2D frame;uniform vec2 resolution;
+   void main(){
+     vec2 p=uvDrop;
+     p.x+=.048*sin(4.*p.y+kind);
+     p.x*=1.08+.10*p.y+.055*cos(5.*p.y-kind);
+     p.y*=1.09+.05*sin(5.*p.x+kind);
+     float r=length(p);
+     if(r>=1.)discard;
+     // A curved layer of water bends the actual scene. The upper
+     // reflection and lower bright rim move with the bead as it slips.
+     vec2 px=1./resolution,uv=gl_FragCoord.xy*px;
+     vec2 bend=(vec2(.0,.038)-p*(.079-.03*r))*vec2(resolution.y/resolution.x,1.);
+     vec3 c=texture2D(frame,uv+bend).rgb;
+     c=mix(c,texture2D(frame,uv+bend*.78+px).rgb,.42);
+     c*=1.-.30*smoothstep(.53,.96,r);
+     float reflection=1.-smoothstep(.03,.20,length((p-vec2(-.26,.54))*vec2(.77,1.6)));
+     float edge=smoothstep(.47,.86,r)*max(.0,-p.y+.25*p.x);
+     c=mix(c,vec3(.93,1.,1.),clamp(.86*reflection+.62*edge,0.,1.));
+     gl_FragColor=vec4(c,strength*(1.-smoothstep(.78,1.,r)));
+   }`,{frame,resolution});
+ // Take one GPU copy only when there are visible drops. Reuse its
+ // storage across frames and release it when the drawing buffer resizes.
+ beads.mesh.onBeforeRender=renderer=>{
+   const size=renderer.getDrawingBufferSize(resolution.value),old=frame.value;
+   if(!old||old.image.width!==size.x||old.image.height!==size.y){
+     old?.dispose();
+     frame.value=new T.FramebufferTexture(size.x,size.y);
+     frame.value.magFilter=frame.value.minFilter=T.LinearFilter;
    }
-   p.duration=p.life;
+   renderer.copyFramebufferToTexture(origin,frame.value);
+ };
+
+ // Mix neighboring emission IDs so consecutive drops don't line up.
+ // This generator is independent of the ride's traffic and physics.
+ let seed=0;
+ function random(){
+   let n=seed=(seed+0x6d2b79f5)|0;
+   n=Math.imul(n^(n>>>15),n|1);
+   n^=n+Math.imul(n^(n>>>7),n|61);
+   return ((n^(n>>>14))>>>0)/4294967296;
  }
- return function update(r,fp,dt,clearance){
+ // Reconstruct from emission time instead of integrating during draws.
+ // Each burst has independent seeds for mist and beads, so seeking,
+ // frame rate and droplet lifetime cannot reshuffle the flying spray.
+ function plume(id,side,power,age,gain,opacity){
+   seed=Math.imul(id+1,0x9e3779b1);
+   const count=Math.floor(random()+gain*power*(side?35:76));
+   const rise=2.2+power*4.9,spread=.58+power*3.1;
+   for(let i=0;i<count;i++){
+     const sign=(random()<(side?.9:.5)?1:-1)*(side||1);
+     const t=age-random()/30,life=.23+.23*random();
+     const vx=-sign*spread*(.1+.92*random()),vy=rise*(.42+.75*random());
+     const x=sign*(.57+.48*random())+vx*t,y=-1.05+.19*random()+t*(vy-6*t);
+     const size=random()**3,soft=random()<.14;
+     if(t<=0||t>=life)continue;
+     const dx=vx*aspect.value,dy=vy-12*t,speed=hypot(dx,dy)||1;
+     const fade=sat(t*48)*sat((life-t)*8)*opacity*(.36+.64*power);
+     const radius=soft?.05+.11*size:.003+.018*size;
+     fan.add(x,y,radius,fade*(soft?.16:.86),dx/speed,dy/speed,
+       soft?1.6:1+min(2.4,speed*.3),soft?1:0);
+     // Fine flecks separate from the tail of the heavier jets.
+     if(!soft&&size>.58){
+       fan.add(x-dx*t*.06,y-dy*t*.05,radius*.32,fade*.76,dx/speed,dy/speed,1.9,0);
+       fan.add(x-dx*t*.08+.014*sign,y-dy*t*.1,radius*.17,fade*.63,dx/speed,dy/speed,1.5,0);
+     }
+   }
+ }
+ function droplets(id,side,power,age,gain,life,opacity,surface=false){
+   seed=Math.imul(id+37,0x85ebca6b);
+   const count=Math.floor(random()+gain*(surface?27:sat((power-.19)/.81)*(side?2.45:13)));
+   for(let i=0;i<count;i++){
+     const t=age-(surface?0:.085+.135*random());
+     const sign=(random()<(side?.8:.5)?1:-1)*(side||1);
+     const x=sign*(random()*1.14-.13),y=-.91+random()*(surface?1.86:.95+.94*power);
+     const size=random()**2.5,phase=6.28*random(),radius=.009+.054*size;
+     if(t<0||t>=life)continue;
+     const slide=(.013+.09*size)*t*t;
+     const fade=sat(t*40)*sat((life-t)/min(.46,life*.42))*opacity;
+     const drift=.016*Math.sin(phase+t*4)*min(1,slide*5);
+     beads.add(x+drift,y-slide,radius,fade*.9,0,1,1+.17*size+min(.52,slide),phase);
+     if(size>.52)beads.add(x+.55*radius/aspect.value,y+1.55*radius-slide*.26,
+       .24*radius,fade*.8,0,1,1.09,phase+2);
+   }
+ }
+ function bubbles(time,since,speed,density,opacity){
+   for(let id=Math.floor(time*30);id>=0&&time-id/30<1.32;id--){
+     const t=time-id/30;
+     if(t>since)break;
+     seed=Math.imul(id+13,0x9e3779b1);
+     const count=Math.floor(random()+density*(1+speed+(since-t<1/30?28:0)));
+     for(let i=0;i<count;i++){
+       const x=(random()<.5?1:-1)*(.21+.82*random()),y=-1.02+.56*random()+t*(.8+1.5*random());
+       fan.add(x,y,.006+.027*random()**3,opacity*.72*sat(t*30)*sat((.6+.72*random()-t)*6),0,1,1.09,2);
+     }
+   }
+ }
+ let ride=null,last=0,under=false,crossed=-Infinity;
+ return function update(r,fp,dt,clearance,opacity=1){
+   root.visible=wash.visible=false;fan.clear();beads.clear();
    if(!fp||!r||r.offshore||r.over||r.crashAge>=0||!Number.isFinite(clearance)){
-     if(ride)clear();return;
+     ride=null;return;
    }
-   if(!(dt>0)||ride!==r||r.t<last||r.t-last>.35){
-     clear();ride=r;under=clearance<0;landing=r.sinceLanding;
+   if(ride!==r||r.review||r.t<last||r.t-last>.35){
+     ride=r;under=clearance<0;crossed=-Infinity;
    }
-   last=r.t;dt=min(max(dt||0,0),.09);aspect.value=camera.aspect;
-   const scale=min(6,max(0,r.options.spray*.01)),density=sqrt(scale);
-   const cross=under?clearance>.024:clearance<-.024;
-   const hit=r.sinceLanding<landing&&r.sinceLanding<.15?sat((r.landingSpeed-1)/9):0;
-   landing=r.sinceLanding;
-   if(cross){under=!under;transition=1}
+   last=r.t;aspect.value=camera.aspect;
+   const density=sqrt(min(6,max(0,r.options.spray*.01)));
+   const gain=density*(r.options.faceSpray*.01),life=r.options.dropLife;
+   if(under?clearance>.024:clearance<-.024){under=!under;crossed=r.t}
+   const since=r.t-crossed,transition=sat(1-since*2.85);
    const depth=sat(-clearance*3.1);
-   wash.visible=depth>0||transition>0&&scale>0;
+   wash.visible=depth>0||transition>0&&density>0;
    water.value.set(sqrt(depth),r.t,(under?1:-1)*transition,min(1,density));
-   transition=max(0,transition-dt*2.85);
-   if(!scale){
-     if(cursor)for(const p of pool)p.life=0;
-     cursor=carry=transition=0;fan.visible=false;root.visible=wash.visible;return;
+   if(under&&density)bubbles(r.t,since,sat(r.speed/58),density,opacity);
+   if(!under&&gain){
+     if(since<life)droplets(Math.floor(crossed*30),0,1,since,gain,life,opacity,true);
+     for(const event of r.railSpray){
+       const {id,time,side,power}=event,age=r.t-time;
+       if(age<0)continue;
+       if(time<crossed||age>max(.5,life+.22))break;
+       if(age<.5)plume(id,side,power,age,gain,opacity);
+       if(life&&age<life+.22)droplets(id,side,power,age,gain,life,opacity);
+     }
    }
-   const speed=sat(r.speed/58),wet=r.grip??1;
-   const power=sat(wet*(.035+.45*r.bite+.36*r.foam+.31*sat(r.sink*4))*(.4+.83*speed)+hit);
-   // A crossing clears the old beads. The last sheet of water leaves
-   // individual beads on emergence, and a short bubble cloud on entry.
-   if(cross)for(const p of pool)p.life=0;
-   carry+=density*(dt*(under?29+29*speed:167*power)+(cross?28:0)+hit*48);
-   while(carry>=1){
-     carry--;
-     const side=random()<.5+.25*(r.steer||0)?1:-1;
-     const bead=cross||random()<.055+.12*hit;
-     launch(under?2:bead?1:0,side,power);
-   }
-   let count=0;
-   for(const p of pool)if(p.life>0){
-     p.life-=dt;if(p.life<=0)continue;
-     p.x+=dt*p.vx;p.y+=dt*p.vy;
-     if(!p.kind)p.vy-=dt*12.6;
-     else if(p.kind===1)p.vy-=dt*.22;
-     if(abs(p.x)>1.1||abs(p.y)>1.15){p.life=0;continue}
-     const speed=hypot(p.vx*camera.aspect,p.vy)||1;
-     const fade=sat(p.life*6)*sat((p.duration-p.life)*32);
-     const edge=sat((abs(p.x)+.6*abs(p.y)-.23)*1.65);
-     state.setXYZW(count,p.x,p.y,p.r,p.alpha*fade*edge);
-     shape.setXYZW(count,p.vx*camera.aspect/speed,p.vy/speed,p.kind===0?1+min(2,speed*.3):1.09,p.kind);
-     count++;
-   }
-   geom.instanceCount=count;fan.visible=!!count;root.visible=fan.visible||wash.visible;
-   if(count){state.needsUpdate=shape.needsUpdate=true}
+   fan.finish();beads.finish();
+   root.visible=wash.visible||fan.mesh.visible||beads.mesh.visible;
  };
 }

@@ -1,7 +1,7 @@
 import {World} from './render.js';
 import {Ride} from './ride.js';
 import {ReplayView,replayCamera} from './replay.js';
-import {sliders} from './settings.js';
+import {sliders,coastDefaults} from './settings.js';
 import {advanceShot,shotDuration} from './follow.js';
 
 // Give every preview the same approach, regardless of the live course,
@@ -129,7 +129,7 @@ export function bindCamera(ride,draft,options,sync){
    preview();
  };
  $('reset-camera').onclick=()=>{
-   for(const key of controls(profile))draft[key]=options.get(key).value;
+   for(const key of controls(profile))draft[key]=coastDefaults[key];
    sync();
  };
  function move(suffix,value){

@@ -44,7 +44,7 @@ export class Ride {
    this.surface=this.wave=offshore?storm:(x,s,t)=>this.mainSwell(x,s,t)+this.coast.roughness*chop(x,s,t);
    this.strikes=[];this.lostArms=0;this.armLosses=[];this.armWounds=[null,null];this.impactG=0;this.brush=false;this.fall=null;
    this.lastImpact=null;this.fallContacts=[];this.nextTrafficId=1;
-   this.entries=[];
+   this.entries=[];this.railSpray=[];
    this.crashAge=-1;this.impactSpeed=0;this.impactSide=0;this.crashCount=0;this.crashDuration=1.32;
    this.t=0;this.d=0;this.startD=0;this.startT=0;this.edge=0;this.glide=0;
    // Split the *playable* span, including the moving outside boundary.
@@ -595,6 +595,7 @@ export class Ride {
    this.fallTargets.clear();
    this.recoveryFall=null;
    this.crashAge=-1;this.edge=0;this.glide=0;this.water.reset();
+   this.railSpray=[];
    this.kneeFlex=this.washPressure=this.closing=0;
    this.swallowed=false;this.breakGap=Infinity;
    this.strain=this.tremble=this.chopLoad=this.squatLoad=0;
@@ -827,6 +828,24 @@ export class Ride {
    const reserve=.0018*(this.options.absorption??0);
    const stance=sat(this.crouch*(1-reserve)+1.6*this.sink+(this.kneeFlex??0));
    return stance+(1-stance)*this.jumpFlex;
+ }
+ // Record water leaving the rails, independent of the current camera.
+ // Replay frames share each immutable history, including the run-up
+ // before the clip. Five seconds of beads plus their flight fits here.
+ sampleRailSpray(){
+   const time=this.t,id=Math.floor(time*30),history=this.railSpray;
+   const landing=this.sinceLanding===0?sat((this.landingSpeed-1)/9):0;
+   if(!landing&&history[0]?.id===id)return;
+   const speed=sat(this.speed/58),depth=sat(this.railDepth/.19),load=sat((this.gLoad-1.3)/5.5);
+   const turn=sat((abs(this.bank)-.07)/.43)*(.28+.72*this.bite);
+   const power=max(landing,this.grip*sat(speed*(.025+.18*this.foam)+
+     turn*sat(speed*4)*(.13+.34*speed+.25*depth+.28*load)));
+   if(power<.025||!this.options.spray||!this.options.faceSpray){
+     if(history.length&&(!this.options.spray||!this.options.faceSpray||time-history[0].time>5.3))this.railSpray=[];
+     return;
+   }
+   const side=landing||turn<.03?0:Math.sign(this.bank);
+   this.railSpray=[{id,time,side,power},...history.filter(e=>time-e.time<5.3&&e.id!==id)];
  }
  // Loaded legs take time to tire, then unload as the edge releases.
  // Animation follows measured load and never perturbs steering input.
@@ -1068,6 +1087,7 @@ export class Ride {
      const release=this.airtime?(1-this.grip)*sat(this.airtime*4)*sat(this.airMax/1.1):0;
      this.glide=approach(this.glide,release,this.airtime?15:12,dt);
      this.riderFeedback(dt,x,s,t);
+     this.sampleRailSpray();
    }
    this.advanceDebris();
    for(const o of this.traffic){

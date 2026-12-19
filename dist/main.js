@@ -1,4 +1,4 @@
-import {coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank,vibrationRamp} from './settings.js';
+import {coastDefaults,coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank,vibrationRamp} from './settings.js';
 import {Ride} from './ride.js';
 import {createRecords} from './records.js';
 import {drawWavePreview} from './preview.js';
@@ -15,7 +15,7 @@ const load=(key)=>{try{return localStorage.getItem('wr.'+key)}catch{return null}
 const save=(key,value)=>{try{localStorage.setItem('wr.'+key,value)}catch{}};
 let state='menu',offshore=location.hash==='#high-seas',fp=false,muted=load('muted')==='1',recordWarning=false;
 let world,r,frame=0,last=0,toastUntil=0,noticeTimer,fromHelp='menu',oldBest=0;
-let coast=coastOptions(),settingsOrigin='menu';
+let coast=coastDefaults,settingsOrigin='menu';
 let replayEnabled=load('replay')!=='0',impactCamera=load('impactCamera')!=='0',goreEnabled=load('gore')!=='0';
 let followRider=load('followRider')!=='0';
 const tape=new ReplayBuffer(),review=replayControls(endReview);
@@ -53,7 +53,7 @@ try{
  if(!saved&&old&&old.response===60&&old.drift===70&&old.speed===160&&(old.angle??75)===75){
    for(const key of ['angle','response','drift','speed'])delete old[key];
  }
- coast=coastOptions(old);
+ if(old)coast=coastOptions(old,coastDefaults);
 }catch{}
 const held=new Set(),pointers=new Map(),keys={};
 const records=createRecords(),course=()=>offshore?'High Seas':'Coast',best=()=>records.best(course());
@@ -159,7 +159,7 @@ function settings(){
    for(const opt of sliders){
      const n=draft[opt.key],input=$('cfg-'+opt.key);
      const display=opt.step===1/3?Math.round(n*10)/10:n;
-     const off=opt.bonus||['barrelSpeed','hitSlow','earlyRelease','squatDamping'].includes(opt.key)||opt.band&&opt.key.endsWith('Count');
+     const off=opt.bonus||['barrelSpeed','hitSlow','earlyRelease','squatDamping','faceSpray','dropLife'].includes(opt.key)||opt.band&&opt.key.endsWith('Count');
      const value=off&&n===0?'Off':(opt.bonus?'+':'')+display+opt.unit;
      if(opt.choice){$('cfg-hearts-'+n).checked=true;continue}
      if(opt.toggle){input.checked=!!n;continue}
@@ -178,6 +178,12 @@ function settings(){
      !draft.squatVibration||!draft.vibrationStrength?'Squat vibration is off. Leg tremor works independently.':
      'At full squat, vibration builds to the selected strength at '+(draft.vibrationOnset+vibrationRamp).toFixed(1)+' g.';
    $('cfg-hitSpeed').disabled=draft.hitSlow===0;
+   $('cfg-faceSpray').disabled=!draft.spray;
+   $('cfg-dropLife').disabled=!draft.spray||!draft.faceSpray;
+   $('spray-note').textContent=!draft.spray?'Raise Visible particles above 0% to enable face spray and droplets.':
+     !draft.faceSpray?'Face spray is off. You still see water around the board and can go underwater.':
+     !draft.dropLife?'Mist flies past without leaving droplets on your view.':
+     'Hard carves throw spray at your face in first person. Turn off Droplet lifetime for mist only.';
    $('cfg-hearts').hidden=!!draft.healthMode;
    $('contactRules').textContent=draft.bodyHits?
      'Board taps are safe. Land on their board to kick it away. A hit to just an arm lets both riders keep surfing.':
@@ -190,7 +196,7 @@ function settings(){
    previewCamera();
  }
  function apply(){
-   const cameraOnly=sliders.every(opt=>opt.camera||coast[opt.key]===draft[opt.key]);
+   const viewOnly=sliders.every(opt=>opt.camera||opt.spray||coast[opt.key]===draft[opt.key]);
    coast=coastOptions(draft);save('coast.v3',JSON.stringify(coast));
    setReplayEnabled($('cfg-replay').checked);
    setFollowRider($('cfg-follow-rider').checked);
@@ -198,12 +204,12 @@ function settings(){
    setGoreEnabled($('cfg-gore').checked);
    if(afterRun){dismiss();return}
    if(r){
-     if(r.crashAge>=0&&!cameraOnly){r.pendingSettings=coast;resume();return}
-     if(cameraOnly){
-       // Editing the lens should not reset a turn near the course edge,
+     if(r.crashAge>=0&&!viewOnly){r.pendingSettings=coast;resume();return}
+     if(viewOnly){
+       // Editing the lens or spray should not reset a turn near the course edge,
        // water contact, or a mid-air spin. Keep recorded frames immutable.
        const next={...r.options};
-       for(const {key,camera} of sliders)if(camera)next[key]=coast[key];
+       for(const {key,camera,spray} of sliders)if(camera||spray)next[key]=coast[key];
        r.options=next;
      }else{
        r.applySettings(coast);
@@ -213,7 +219,7 @@ function settings(){
    }else home();
  }
  function defaults(){
-   Object.assign(draft,coastOptions());
+   Object.assign(draft,coastDefaults);
    for(const key of ['replay','follow-rider','impact-camera','gore'])$('cfg-'+key).checked=true;
    sync();
  }
@@ -227,7 +233,7 @@ function settings(){
    '<p class="setting-note">Lose an arm even on light contact with a board or body. Arm-to-arm brushes keep their usual rules.</p>';
  const turns='<p class="setting-note">Squat to switch edges faster. Hold <strong>'+leanKey+'</strong> for extra lean and the full steering angle. Glide reduces speed loss when turning without '+(touch?'Tuck':'↑ or W')+'.</p>';
  const courseNote='<p class="setting-note">Set Other surfers to <strong>0%</strong> to ride solo. Set Barrel speed to <strong>0%</strong> to turn off the chase.</p>';
- const spray='<p class="setting-note">Adjust nose foam, spray and first-person droplets. Change simulated particles under <strong>Terrain</strong>.</p>';
+ const spray='<p class="setting-note" id="spray-note"></p>';
  const motion='<p class="setting-note"><span id="vibration-note"></span> Turn off Camera shake for a steadier view.</p>';
  const visualSwitch=(key,label,description)=>
    '<label class="motion-setting"><span>'+label+'</span><input id="cfg-'+key+'" type="checkbox" role="switch" aria-describedby="note-'+key+'"></label>'+
@@ -262,7 +268,7 @@ function settings(){
       '<button class="wave-reset" type="button" id="tune-shot">Tune hit shot &amp; slow motion <span aria-hidden="true">→</span></button>')+
       group('Impact effects',[],
         visualSwitch('gore','Cartoon gore','Show blood, separated limbs and organs. Turn off for intact falls and water spray only.')+
-        scale(options.get('spray'))+spray)},
+        scale(options.get('spray'))+scale(options.get('faceSpray'))+scale(options.get('dropLife'))+spray)},
    {id:'camera',label:'Camera',icon:'<path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
     body:cameraPanel(options,scale)}
  ];
@@ -308,7 +314,7 @@ function settings(){
    $('shot-motion').focus({preventScroll:true});
  };
  for(const {size,controls} of bands)$('reset-'+size).onclick=()=>{
-   for(const opt of controls)draft[opt.key]=opt.value;
+   for(const opt of controls)draft[opt.key]=coastDefaults[opt.key];
    sync();
  };
  const hints={

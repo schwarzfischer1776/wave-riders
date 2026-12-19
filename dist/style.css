@@ -276,7 +276,7 @@ body[data-state="settings"] #actions .plain{grid-column:1;grid-row:1}
 @media(min-width:540px) and (max-width:759px){
  .setting-grid[role="tabpanel"]{grid-template-columns:repeat(2,minmax(0,1fr))}
  .setting-grid[role="tabpanel"]:not(#panel-athlete) fieldset:last-child{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:inherit}
- #panel-visuals fieldset:last-child{grid-auto-flow:column;grid-template-rows:auto auto;align-content:start}
+ #panel-visuals fieldset:last-child{grid-auto-flow:column;grid-template-rows:auto auto auto;align-content:start}
  #content #panel-visuals fieldset:last-child .setting-note{grid-column:auto}
  #panel-visuals .setting-note+.setting{margin:0;border:0;padding:0}
  .setting{margin-top:9px}

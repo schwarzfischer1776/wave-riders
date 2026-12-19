@@ -550,7 +550,7 @@ export class World{
      else aimReplay(cam,review.view,review.angle,review.zoom);
      this.ocean(r,clearance);
      const nose=this.pov(r,pov&&!review.view.player,glide,hero,clearance,1,review);
-     this.bow(r,nose);this.lens(r,false,0,clearance);
+     this.bow(r,nose);this.lens(r,pov&&!review.view.player,0,clearance);
      this.renderView(pov&&review.view.player?.getObjectByName('Head'));return;
    }
    if(deathPOV){
@@ -670,7 +670,7 @@ export class World{
    this.ocean(r,fp?clearance:1);
    const nose=this.pov(r,fp,glide,hero,clearance,visor);
    this.bow(r,nose,visor);
-   this.lens(r,fp,fresh?0:dt,clearance);
+   this.lens(r,fp,fresh?0:dt,clearance,visor);
    if(opacity>0&&opacity<1){this.renderPullback(hero,opacity);return}
    this.renderer.render(this.scene,cam);
  }

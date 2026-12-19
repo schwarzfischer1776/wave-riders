@@ -7,6 +7,7 @@ import './pileup.test.mjs';
 import './entry.test.mjs';
 import './splash.test.mjs';
 import './bow.test.mjs';
+import './lens.test.mjs';
 import './watereffects.test.mjs';
 import './jump.test.mjs';
 import './damping.test.mjs';
@@ -36,12 +37,27 @@ import {Ragdoll} from './dist/ragdoll.js';
 import {makeSurfer} from './dist/models.js';
 import {axis, foamAt, shore, storm, breakAt, lipAngle, crest} from './dist/water.js';
 import {breakDistance, closure, lipReach, wall, brokenFoam, waveCrest, swell, coastFront, coastSet, wavePhase, stormPhase, stormSet} from './dist/water.js';
-import {waveSizes, coastScale, coastOptions, sliders, sliderValue, sliderPosition} from './dist/settings.js';
+import {waveSizes, coastScale, coastDefaults, coastOptions, sliders, sliderValue, sliderPosition} from './dist/settings.js';
 const step=1/110;
 const run=(ride,seconds,keys={})=>{for(let i=0;i<Math.round(seconds/step);i++)ride.tick(step,typeof keys==='function'?keys(ride):keys);return ride};
 const hero=()=>new Ride(false,()=>{},112);
 const original={angle:75,response:60,drift:70,speed:160};
-assert.deepEqual(coastOptions(),{angle:35,response:20,drift:95,speed:300,hearts:1,width:56,length:105,spacing:36,amplitudeM:2.5,barrelSpeed:50,absorption:45,pushback:100,mass:85,immersion:100,particles:100,spray:100,roughness:100,shake:1,tremor:1,sharpness:100,crowd:100,airAngle:35,airResponse:100,airSteer:100,diveBoost:100,shoulderLimit:56,hipLimit:72,
+// Check the playable preset separately from the fixed reference course
+// used below for the seeded physics and collision scenarios.
+assert.deepEqual(coastOptions(coastDefaults),coastDefaults);
+assert.deepEqual(coastOptions(null,coastDefaults),coastDefaults);
+assert.deepEqual(coastOptions({angle:44,spray:0,amplitudeM:1,dropLife:2.4,povFall:false},coastDefaults),
+ {...coastDefaults,angle:44,spray:0,amplitudeM:1,dropLife:2.4,povFall:0});
+assert.equal(coastOptions({amplitude:160},coastDefaults).amplitudeM,3.2);
+const freshCoast=new Ride(false,()=>{},112,coastDefaults);
+assert.deepEqual(freshCoast.options,coastDefaults);
+assert.deepEqual([freshCoast.limit,coastDefaults.angle,coastDefaults.waterNormal,coastDefaults.mass,
+ coastDefaults.smallAngle,coastDefaults.mediumWidth,coastDefaults.largeCount,coastDefaults.particles,
+ coastDefaults.faceSpray,coastDefaults.dropLife,coastDefaults.povHit,coastDefaults.povFall],
+ [425/3.6,69,124/3,200,32,50,110,575,130,0,1,1]);
+run(freshCoast,1,{up:true,shift:true,right:true});
+assert.ok(freshCoast.distance>0&&Number.isFinite(freshCoast.y+freshCoast.heading));
+assert.deepEqual(coastOptions(),{angle:35,response:20,drift:95,speed:300,hearts:1,width:56,length:105,spacing:36,amplitudeM:2.5,barrelSpeed:50,absorption:45,pushback:100,mass:85,immersion:100,particles:100,spray:100,faceSpray:100,dropLife:1.8,roughness:100,shake:1,tremor:1,sharpness:100,crowd:100,airAngle:35,airResponse:100,airSteer:100,diveBoost:100,shoulderLimit:56,hipLimit:72,
  chargeJump:1,tapHeight:.15,fullHeight:1.8,chargeTime:.6,earlyRelease:180,squatDamping:0,squatTurn:10,squatAir:10,squatVibration:1,
  vibrationStrength:100,vibrationOnset:1.9,airNormal:200/3,waterNormal:200/3,hitSlow:.8,healthMode:0,jumpMeter:1,turnGlide:1,bodyHits:1,shiftBoost:100,tearOnContact:0,
  camYaw:0,camPitch:0,camDistance:100,camZoom:100,hitYaw:0,hitPitch:0,hitDistance:100,hitZoom:100,replayYaw:77,replayPitch:16,replayZoom:100,

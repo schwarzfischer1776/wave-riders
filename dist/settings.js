@@ -46,7 +46,11 @@ export const sliders=[
  {key:'mass',label:'Rider + board mass',min:35,max:200,step:5,value:85,unit:' kg'},
  {key:'immersion',label:'Board submersion',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'particles',label:'Simulated particles',min:25,max:600,step:25,value:100,unit:'%'},
- {key:'spray',label:'Visible particles',min:0,max:600,step:5,value:100,unit:'%'},
+ {key:'spray',label:'Visible particles',min:0,max:600,step:5,value:100,unit:'%',spray:true},
+ {key:'faceSpray',label:'POV face spray',min:0,max:300,step:5,value:100,unit:'%',spray:true,
+  hint:'How much spray reaches your face in first person. At 0% you still see water around the board and can go underwater.'},
+ {key:'dropLife',label:'Droplet lifetime',min:0,max:5,step:.1,value:1.8,unit:' s',spray:true,
+  hint:'How long droplets stay on your view. At zero you still see mist fly past.'},
  {key:'sharpness',label:'Crest sharpness',min:0,max:200,step:5,value:100,unit:'%'},
  {key:'roughness',label:'Surface roughness',min:0,max:300,step:5,value:100,unit:'%'},
  {key:'hitSlow',camera:'hit',timing:true,label:'Slow motion duration',min:0,max:2,step:.1,value:.8,unit:' s',
@@ -111,18 +115,35 @@ export const sliders=[
    ({key:band+suffix,label,min,max,step,value,unit,hint,band})))
 ];
 export function simulationCount(percent){return Math.round(576*percent/100)}
-export function coastOptions(raw={}){
+export function coastOptions(raw={},defaults={}){
  // Old profiles used 100% for a 2 m swell. Convert once, then apply
  // the same bounds and tenth-metre steps as the slider.
  if(raw?.amplitudeM==null&&Number.isFinite(raw?.amplitude))raw={...raw,amplitudeM:raw.amplitude/50};
  const values={};
  for(const {key,min,max,step,value,toggle} of sliders){
    const f=toggle&&typeof raw?.[key]==='boolean'?Number(raw[key]):raw?.[key];
-   const n=Number.isFinite(f)?Math.max(min,Math.min(max,min+step*Math.round((f-min)/step))):value;
+   const n=Number.isFinite(f)?Math.max(min,Math.min(max,min+step*Math.round((f-min)/step))):(defaults[key]??value);
    values[key]=step===1/3?Math.round(n*3)/3:step<1?Number(n.toFixed(2)):n;
  }
  return values;
 }
+// The starting Coast setup is independent of the reference values used
+// for slider calibration, the scripted camera demo and physics tests.
+export const coastDefaults=Object.freeze(coastOptions({
+ angle:69,waterNormal:124/3,response:10,squatTurn:17,shiftBoost:200,drift:132,speed:425,
+ tapHeight:.8,fullHeight:2.1,chargeTime:.3,mass:200,absorption:10,squatDamping:70,
+ airAngle:64,airNormal:43,airResponse:120,squatAir:17,airSteer:600,diveBoost:475,
+ tearOnContact:1,shoulderLimit:30,
+ width:176,barrelSpeed:10,crowd:105,spacing:86,sharpness:35,roughness:125,
+ pushback:105,immersion:90,particles:575,
+ smallCount:140,smallAngle:32,smallWidth:110,smallHeight:110,
+ mediumAngle:3,mediumWidth:50,
+ largeCount:110,largeAngle:3,largeWidth:70,largeHeight:95,largeLength:110,largeSpeed:90,largeSharpness:105,
+ vibrationStrength:220,spray:600,faceSpray:130,dropLife:0,
+ camPitch:-9,camDistance:114,camZoom:114,
+ hitSlow:1.3,hitSpeed:80,hitIn:.32,hitOut:.42,hitPan:100,hitYaw:-1,hitPitch:-9,hitDistance:127,hitZoom:115,
+ replayYaw:15,replayPitch:6,povHit:1,povEase:.48,povFall:1
+}));
 // Give both sides of the preferred handling value half the travel. Keyboard
 // steps and saved options stay in degrees, percent and km/h.
 export function sliderPosition(opt,n){

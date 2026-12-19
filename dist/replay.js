@@ -80,7 +80,7 @@ export class ReplayBuffer{
      this.sea={...c,bands:c.bands.slice()};this.options=r.options;
    }
    const a={t:r.t,coast:this.sea,options:r.options,offshore:r.offshore,lostArms:r.goreEnabled===false?0:r.lostArms,
-     crashAge:r.crashAge,crashCount:r.crashCount,entries:r.entries,armWounds:r.armWounds,traffic:[],bodies:[]};
+     crashAge:r.crashAge,crashCount:r.crashCount,entries:r.entries,railSpray:r.railSpray,armWounds:r.armWounds,traffic:[],bodies:[]};
    for(const k of fields)a[k]=r[k];
    // The live ride clears the charge just after handing off to the
    // ragdoll. Interpolate up to the stance it actually captured.
@@ -180,6 +180,7 @@ export class ReplayView{
    // The next sample includes crossings between frames. The renderer
    // filters by exact entry time, so spray appears at contact on a seek.
    r.entries=b.entries;
+   r.railSpray=b.railSpray;
    r.crashAge=source.crashAge;r.crashCount=source.crashCount;r.lostArms=r.goreEnabled?source.lostArms:0;
    r.armWounds=r.goreEnabled?source.armWounds:null;
    r.armLosses=r.goreEnabled?b.armLosses:null;
