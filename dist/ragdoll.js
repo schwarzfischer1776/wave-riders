@@ -336,7 +336,8 @@ export class Ragdoll {
    // body ahead. Route its mass share of the forward impulse through the
    // chest. Sideways and downward pressure still act at the cut.
    this.carry=null;
-   if(r.npcHit&&!this.boardKick){
+   // Clipping an outstretched arm never drives the chest.
+   if(r.npcHit&&!this.boardKick&&!r.isolatedArm){
      const yaw=r.yaw??0,forward=V().set(-sin(yaw),0,-cos(yaw));
      this.carry=forward.multiplyScalar(upperShare*max(0,forward.dot(this.direction)));
    }
@@ -382,7 +383,7 @@ export class Ragdoll {
    }
    this.centre();this.initial=this.focus.clone();
  }
- releaseArm(side,contact){
+ releaseArm(side,contact,tearOnContact=false){
    if(contact.goreEnabled===false)return null;
    // Test the isolated arm against the initial strike only. Exclude the
    // hypothetical later splashdown of a full rider who stayed on board.
@@ -390,7 +391,9 @@ export class Ragdoll {
    const shoulder=()=>this.joints.find(j=>j.arm&&j.limit&&j.side===side);
    const load=shoulder();
    while(this.age<this.duration&&!load.broken)this.tick(step);
-   if(!load.broken)return null;
+   // Still measure the real shoulder load for the HUD and replay when
+   // a light contact is enough to release the arm.
+   if(!load.broken&&!tearOnContact)return null;
    // Start the flying pieces at contact time, without skipping ahead by
    // the length of the test pulse. Only the elbow remains connected.
    this.start(contact);

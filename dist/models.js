@@ -3,6 +3,9 @@ import * as THREE from './three.module.js';
 
 const V = (x=0, y=0, z=0) => new THREE.Vector3(x,y,z);
 const UP = V(0,1,0), PI = Math.PI;
+// Full dry stroke in the board's local frame, shared by the posed
+// rider, collision rig and waterline probes.
+export const airStrokePose={back:.32,drop:.13,pitch:.23};
 const finish = new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true, side:THREE.DoubleSide});
 const white = 0xfff4d8, ink = 0x102338, graphite = 0x142a43, dark = 0x081421;
 const paints = [
@@ -116,12 +119,13 @@ export function placeTraffic(item,{x,s,yaw=0},surface,t,d,sea=false){
   item.rotation.set(pitch,yaw,roll,'YXZ');
 }
 
+// Local z, half width and crown height. The water follows these same
+// stations as the rail tapers and turns up at the nose.
+export const boardProfile=[[-1.225,.006,.192],[-1.11,.10,.138],[-.90,.192,.094],[-.61,.263,.073],[-.25,.303,.066],[.08,.31,.066],[.36,.297,.068],[.66,.26,.074],[.83,.224,.081],[.89,.209,.085],[.945,.193,.089],[1.04,.164,.099],[1.14,.127,.112],[1.205,.076,.12],[1.225,.004,.123]];
 function surfboard(rig,paint,minor) {
   const b=batch(), cream=0xffefc6, rails=tint(paint,.6);
-  // Rocker rises at the nose and tail, with a shallow crown and hard rails.
-  const stations=[[-1.225,.006,.192],[-1.11,.10,.138],[-.90,.192,.094],[-.61,.263,.073],[-.25,.303,.066],[.08,.31,.066],[.36,.297,.068],[.66,.26,.074],[.83,.224,.081],[.89,.209,.085],[.945,.193,.089],[1.04,.164,.099],[1.14,.127,.112],[1.205,.076,.12],[1.225,.004,.123]];
   let last;
-  stations.forEach(([z,w,y],i)=>{
+  boardProfile.forEach(([z,w,y],i)=>{
     const row=[[-1,-.027],[-.94,-.007],[-.86,0],[-.13,.011],[.13,.011],[.86,0],[.94,-.007],[1,-.027],[.93,-.059],[0,-.091],[-.93,-.059]].map(([u,h])=>[w*u,y+h,z]);
     if(last) for(let j=0;j<row.length;j++){
       const n=(j+1)%row.length;
@@ -279,8 +283,8 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
     // Kick the deck down and tailward relative to the rider. The feet
     // and leash stay fixed to the rotating deck throughout the stroke.
     if(!minor&&(airKick||deck.position.z)){
-      deck.position.set(0,-.084*airKick,.155*airKick);
-      deck.rotation.x=.105*airKick;
+      deck.position.set(0,-airStrokePose.drop*airKick,airStrokePose.back*airKick);
+      deck.rotation.x=airStrokePose.pitch*airKick;
       leashMesh.position.copy(deck.position);leashMesh.quaternion.copy(deck.quaternion);
       for(const {foot,footM,rest,orientation} of legs){
         foot.copy(rest).applyQuaternion(deck.quaternion).add(deck.position);
@@ -310,7 +314,7 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
     }
     hips.rotation.set(-.05,1.105-.098*steer+.31*twist,-.065*steer,'YXZ');
     if(airKick&&!minor){
-      hips.position.z+=.046*airKick;
+      hips.position.z+=.15*airKick;
       // Follow the rear ankle only as far as the leg's reach requires.
       for(const {s,foot} of legs){
         base.set(.101*s,-.041,0).applyQuaternion(hips.quaternion).add(hips.position);

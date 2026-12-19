@@ -6,22 +6,22 @@ import {Ragdoll,boardMass,trafficMass} from './ragdoll.js';
 // per kilogram of rider, excluding the weight of the board.
 export function releaseOtherArm(r,o,hit){
  const side=hit.otherArmSide,bit=side<0?1:2;
- if(!hit.armClash||!side||(o.lostArms&bit)||!(hit.impulse>0))return null;
+ if(!(hit.armClash||hit.armBit)||!side||(o.lostArms&bit)||(!hit.tear&&!(hit.impulse>0)))return null;
  const {time:t,other}=hit.contact,{s,yaw}=other;
  const scale=(r.options.mass-boardMass)/trafficMass;
  placeTraffic(hit.rig,other,r.surface,t,s);
  const fall=new Ragdoll(hit.rig);
  const cut=fall.releaseArm(side,{
-   npcHit:true,goreEnabled:true,lostArms:o.lostArms,options:r.options,surface:r.surface,
+   npcHit:true,isolatedArm:!!hit.armBit,goreEnabled:true,lostArms:o.lostArms,options:r.options,surface:r.surface,
    d:s,t,yaw,vx:hit.vx,vy:hit.vy,speed:hit.otherSpeed,
    impactPoint:hit.otherImpactPoint,impactDir:hit.impactDir.clone().negate(),
    impactImpulse:hit.impulse*scale,impactG:hit.g*scale
- });
+ },hit.tear);
  if(!cut)return null;
  o.lostArms|=bit;
  if(r.goreEnabled!==false){
    fall.advance(r.t-t);
-   r.armLosses.push({s,t,side,fall,npc:true,id:o.id});
+   r.armLosses.push({s,t,side,fall,npc:true,id:o.id,contact:hit.armBit?hit.contact:null});
  }
  return cut.peak;
 }

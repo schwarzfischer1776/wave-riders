@@ -4,6 +4,76 @@ import {sharedGLSL} from './water.js';
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),up=v(0,1,0);
 const {PI,sin,cos,min,max,sqrt}=Math;
+const ease=t=>{t=min(1,max(0,t));return t*t*(3-2*t)};
+const centre=v(),vertical=v(),forward=v(),side=v();
+
+// Use the displayed head, including the intact rig when gore is off.
+// The fall group already carries the moving course origin. Sampling its
+// transform here works equally well on the first frame after a rewind.
+export function aimFallPOV(camera,r,head,initial){
+  const face=head.getObjectByName('Windswept hair');
+  face.updateWorldMatrix(true,false);
+  const eye=camera.position.set(0,.009,-.104).applyMatrix4(face.matrixWorld);
+  centre.setFromMatrixPosition(head.matrixWorld);
+  const release=ease(r.crashAge/.26),settle=ease((r.crashAge-.36)/.88);
+  const x=sin(r.heading),z=cos(r.heading);
+  // Start exactly between the eyes. As the head rolls, stabilise the
+  // small optical offset so it cannot orbit the skull at solver speed.
+  eye.x+=(centre.x+.08*x-eye.x)*release;
+  eye.y+=(centre.y+.06-eye.y)*release;
+  eye.z+=(centre.z-.08*z-eye.z)*release;
+  const level=r.surface(eye.x,r.d-eye.z,r.t);
+  // Allow the initial plunge. Ease up to a low view across the water
+  // once the head floats, with a soft transition across the waterline.
+  const gap=level+.145-eye.y;
+  eye.y+=min(.14,.5*(gap+sqrt(gap*gap+.0025)))*settle;
+  const clearance=eye.y-level;
+  // Project rotation onto the original course axes. Unlike Euler angles
+  // from the tumbling head these stay continuous through a complete roll.
+  side.set(z,0,x);
+  forward.set(x,0,-z).applyQuaternion(head.quaternion);
+  vertical.set(0,1,0).applyQuaternion(head.quaternion);
+  const lean=Math.tanh((centre.x-r.x)*z+centre.z*x);
+  const swing=release*(1-.83*settle);
+  const start=1-release;
+  const yaw=(initial?.y??-r.heading)*start-r.heading*release-.32*lean*release-.12*forward.dot(side)*swing;
+  const pitch=(initial?.x??(.25*r.pitch-.098))*start+
+    (.035-.22*ease(clearance/2))*release+.14*forward.y*swing;
+  const roll=(initial?.z??(-.21*r.bank))*start-(.19*vertical.dot(side)+.10*lean)*swing;
+  camera.rotation.set(pitch,yaw,roll,'YXZ');
+  const motion=r.fall?.povMotion;
+  if(motion&&r.options?.povTumble!==0)camera.quaternion.premultiply(motion.rotation);
+  camera.fov=72+7*min(1,max(0,(r.speed-18)/31))+(camera.aspect<.8?10:0);
+  camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  return clearance;
+}
+
+// Ride resets the board and standing pose in a single tick. Keep the
+// last eye position relative to the moving water while the rider rises.
+export function makePOVRecovery(){
+  const eye=v(),rotation=new T.Quaternion();
+  let time=null;
+  return {
+    reset(){time=null},
+    remember(camera,r,clearance){
+      time=r.t;rotation.copy(camera.quaternion);
+      eye.set(camera.position.x-r.x,clearance,camera.position.z);
+    },
+    rise(camera,r,clearance){
+      if(time===null)return clearance;
+      const progress=ease((r.t-time)/.26);
+      if(progress>=1||r.t<time){time=null;return clearance}
+      const p=camera.position;
+      p.x+=(r.x+eye.x-p.x)*(1-progress);
+      p.z+=(eye.z-p.z)*(1-progress);
+      const water=r.surface(p.x,r.d-p.z,r.t);
+      p.y+=(water+eye.y-p.y)*(1-progress);
+      camera.quaternion.slerp(rotation,1-progress);
+      return p.y-water;
+    }
+  };
+}
+
 const ivory=0xfff4d8,orange=0xff481b,gold=0xffae0a,navy=0x152941,deep=0x071628,metal=0xaac6ce;
 const paint=new T.MeshLambertMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide,fog:false});
 const pane=new T.MeshBasicMaterial({color:0x79ddef,transparent:true,opacity:.23,side:T.DoubleSide,depthWrite:false,fog:false});
@@ -57,6 +127,29 @@ function nose(parent){
   return b.mesh(parent,'Shortboard nose');
 }
 
+// The front leg folds toward the rider's chest. Like the shortboard
+// and hands it is drawn in lens space so it stays below the sight line
+// even on a narrow phone. Drive the bend from the live or recorded pose.
+function frontKnee(parent){
+  const b=batch(),skin=0xc36a3e;
+  const knee=v(),hip=v(.092,-.11,.185),ankle=v(-.055,-.26,-.04);
+  const along=t=>knee.clone().lerp(hip,t);
+  b.tube(knee,ankle,.065,skin,.05);
+  b.shape(knee,.074,.072,.077,skin,.38,1);
+  b.tube(knee,along(.47),.069,skin,.081);
+  b.tube(along(.42),along(.5),.09,navy,.093);
+  b.tube(along(.5),along(.57),.093,ivory,.095);
+  b.tube(along(.57),hip,.095,navy,.113);
+  const mesh=b.mesh(parent,'Front knee');
+  return (r,aspect,width,bend)=>{
+    mesh.visible=bend>0;
+    const shift=.035*r.steer+.057*(r.airYaw||0);
+    mesh.position.set((.177-shift)*aspect,-.682+.271*bend+.008*(r.tremble||0),-.545);
+    mesh.rotation.z=-.42*r.bank;
+    mesh.scale.set(width,.88+.12*width,1);
+  };
+}
+
 function arm(parent,s){
   const skin=0xc36a3e,light=0xd67f4d;
   const a=batch(),h=batch();
@@ -92,7 +185,7 @@ function arm(parent,s){
   h.tube(base,knuckle,.024,skin,.017);h.tube(knuckle,tip,.017,light,.012);h.shape(tip,.012,.013,.012,light);
   const hand=h.mesh(parent,'Balancing hand');
   const dir=v(),elbow=v(),wrist=v();
-  return (r,aspect,width,air)=>{
+  return (r,aspect,width,air,bend)=>{
     hand.visible=fore.visible=r.goreEnabled===false||!(r.lostArms&(s<0?1:2));
     if(!hand.visible)return;
     const turn=r.steer*s,t=r.t+.83*s,twist=max(-.68,min(.68,r.airYaw||0));
@@ -102,11 +195,19 @@ function arm(parent,s){
     const reach=.22*max(0,s*(r.airYaw||0)-.68);
     wrist.set((s*(.835-.033*turn+.019*cos(2*t)+reach)-.11*twist)*aspect*.75,(-.864+lift)*.75,-.75-.079*s*twist);
     elbow.set((s*1.154-.05*twist)*aspect*.516,(-1.156+lift)*.516,-.516-.04*s*twist);
+    // Reach over the front knee and draw the watch hand back for balance.
+    wrist.x+=(s>0?-.119:.046)*aspect*bend;
+    wrist.y+=(s>0?.123:.047)*bend;
+    wrist.z-=(s>0?.105:.012)*bend;
+    elbow.x-=s*.084*aspect*bend;
+    elbow.y+=.04*bend;
     dir.subVectors(wrist,elbow);
     fore.position.copy(elbow);fore.scale.set(width,dir.length(),width);
     fore.quaternion.setFromUnitVectors(up,dir.normalize());
     hand.position.copy(wrist);hand.scale.setScalar(width);
     hand.rotation.set(.053*sin(4*t)-.046*turn,.09*sin(3*t)*s-.14*r.steer+.095+.46*twist,s*(.09+.13*turn+.075*sin(2*t)));
+    hand.rotation.x-=.26*bend;
+    hand.rotation.y+=s*.22*bend;
   };
 }
 
@@ -233,12 +334,16 @@ export function makePOV(camera){
   const root=new T.Group(),surf=new T.Group(),boat=new T.Group();
   root.name='First-person controls';root.visible=false;
   root.add(surf,boat);camera.add(root);
-  const board=nose(surf),tip=v(),left=arm(surf,-1),right=arm(surf,1),drive=cockpit(boat);
+  const board=nose(surf),tip=v(),knee=frontKnee(surf),left=arm(surf,-1),right=arm(surf,1),drive=cockpit(boat);
   let samples;
-  return function update(r,firstPerson,glide=0,hero,clearance){
+  return function update(r,firstPerson,glide=0,hero,clearance,opacity=1,review=null){
     root.visible=!!firstPerson&&!!r;
     if(!root.visible)return;
-    const fov=Math.tan(camera.fov*PI/360)/camera.zoom,aspect=camera.aspect;
+    // In a replay the rider can look around independently of the deck.
+    // Undo that head turn for the hands and nose, including optical zoom.
+    const fov=Math.tan(camera.fov*PI/360)/camera.zoom/(review?.zoom||1),aspect=camera.aspect;
+    if(review)root.rotation.set(-review.angle.pitch,-review.angle.yaw,0,'XYZ');
+    else root.quaternion.identity();
     const width=max(.52,min(1.08,sqrt(aspect/1.53))),air=min(1,r.air*.42);
     // Project the same way at different gameplay FOVs. The near plane stays
     // clear of the fingertips and the far tip remains in front of the water.
@@ -247,23 +352,31 @@ export function makePOV(camera){
     if(boat.visible)drive(r,aspect,width,air);
     else {
       if(hero&&!samples){
-        samples=[waterline(board,hero,v(0,1.066,.115))];
+        samples=[waterline(board,hero.getObjectByName('Sunburst shortboard'),v(0,1.066,.115)),
+          waterline(surf.getObjectByName('Front knee'),hero.children.filter(o=>o.name==='Shin')[1])];
         for(const [name,real] of [['Forearm','Forearm'],['Balancing hand','Hand']]){
           const pair=hero.children.filter(o=>o.name===real);
           surf.children.filter(o=>o.name===name).forEach((m,i)=>samples.push(waterline(m,pair[i])));
         }
       }
-      if(samples)for(const sample of samples)sample(r,clearance);
+      if(samples){
+        for(const sample of samples)sample(r,clearance);
+        for(const m of surf.children)m.material.opacity=opacity;
+      }
       board.scale.x=max(.46,min(1.14,width));
       // The board rises under the feet and tips forward with the descent.
       const float=glide*(.059+.067*Math.tanh(r.vy/7));
       const kick=r.airKick||0;
-      board.position.set((.081*r.steer+.011*sin(3.2*r.t))*width,.026*r.pitch+.019*r.crouch+float-.074*kick,.12*kick);
+      const bend=.8*(r.jumpFlex||0)+.2*(r.poseCrouch??r.crouch);
+      // Draw the nose back toward the viewer as the tail drops. The
+      // nose-up rotation alone would hide the stroke in perspective.
+      board.position.set((.081*r.steer+.011*sin(3.2*r.t)+.031*bend)*width,
+        .026*r.pitch+.253*bend+float-.22*kick,.365*kick-.051*bend);
       // The camera follows momentum. Swing the nose toward the selected
       // landing edge and keep the motion legible on a narrow phone.
       const turn=(r.airYaw||0)*min(.88,.52+aspect*.49);
       const yaw=Math.abs(turn)<.45?turn:Math.sign(turn)*(.45+.53*Math.tanh((Math.abs(turn)-.45)/.53));
-      board.rotation.set(.075*kick,-yaw,r.surfaceRoll*.19-.55*r.bank,'YXZ');
+      board.rotation.set(.14*kick,-yaw,r.surfaceRoll*.19-.55*r.bank,'YXZ');
       // At a sideways landing the real tip can leave the camera frustum.
       // Frame the projected nose like a rider glancing down at the deck.
       if(turn){
@@ -271,9 +384,11 @@ export function makePOV(camera){
         const halfWidth=-tip.z*aspect,offset=Math.abs(tip.x)/halfWidth;
         const margin=min(.2,.08+.08*aspect);
         if(offset>.34)board.position.x+=Math.sign(tip.x)*halfWidth*(.34+margin*Math.tanh((offset-.34)/margin)-offset);
-        board.position.y+=max(0,.74*tip.z-tip.y);
+        board.position.y+=max(0,(.74+.13*kick)*tip.z-tip.y);
       }
-      left(r,aspect,width,glide);right(r,aspect,width,glide);
+      knee(r,aspect,width,bend);
+      left(r,aspect,width,glide,bend);right(r,aspect,width,glide,bend);
+      return board;
     }
   };
 }

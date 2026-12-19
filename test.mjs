@@ -6,8 +6,10 @@ import './organs.test.mjs';
 import './pileup.test.mjs';
 import './entry.test.mjs';
 import './splash.test.mjs';
+import './bow.test.mjs';
 import './watereffects.test.mjs';
 import './jump.test.mjs';
+import './damping.test.mjs';
 import './waterturn.test.mjs';
 import './lives.test.mjs';
 import './health.test.mjs';
@@ -15,10 +17,17 @@ import './pose.test.mjs';
 import './boardkick.test.mjs';
 import './bodyhits.test.mjs';
 import './npcarm.test.mjs';
+import './boardarm.test.mjs';
+import './armcontact.test.mjs';
+import './boardblood.test.mjs';
 import './airkick.test.mjs';
 import './bleeding.test.mjs';
 import './replaycamera.test.mjs';
 import './camera.test.mjs';
+import './hitmotion.test.mjs';
+import './shotpreview.test.mjs';
+import './povfall.test.mjs';
+import './povreplay.test.mjs';
 import assert from 'node:assert/strict';
 import {Ride} from './dist/ride.js';
 import {Ragdoll} from './dist/ragdoll.js';
@@ -31,8 +40,9 @@ const run=(ride,seconds,keys={})=>{for(let i=0;i<Math.round(seconds/step);i++)ri
 const hero=()=>new Ride(false,()=>{},112);
 const original={angle:75,response:60,drift:70,speed:160};
 assert.deepEqual(coastOptions(),{angle:35,response:20,drift:95,speed:300,hearts:1,width:56,length:105,spacing:36,amplitudeM:2.5,barrelSpeed:50,absorption:45,pushback:100,mass:85,immersion:100,particles:100,spray:100,roughness:100,shake:1,tremor:1,sharpness:100,crowd:100,airAngle:35,airResponse:100,airSteer:100,diveBoost:100,shoulderLimit:56,hipLimit:72,
- chargeJump:1,tapHeight:.15,fullHeight:1.8,chargeTime:.6,airNormal:200/3,waterNormal:200/3,hitSlow:.8,healthMode:0,jumpMeter:1,turnGlide:1,bodyHits:1,shiftBoost:100,
+ chargeJump:1,tapHeight:.15,fullHeight:1.8,chargeTime:.6,earlyRelease:180,squatDamping:0,airNormal:200/3,waterNormal:200/3,hitSlow:.8,healthMode:0,jumpMeter:1,turnGlide:1,bodyHits:1,tearOnContact:0,shiftBoost:100,
  camYaw:0,camPitch:0,camDistance:100,camZoom:100,hitYaw:0,hitPitch:0,hitDistance:100,hitZoom:100,replayYaw:77,replayPitch:16,replayZoom:100,
+ hitSpeed:30,hitIn:.22,hitOut:.36,hitPan:70,povHit:0,povFall:0,povEase:.36,povTumble:100,
  ...Object.fromEntries(['small','medium','large'].flatMap(band=>
    ['Count','Angle','Width','Height','Length','Speed','Sharpness'].map(k=>[band+k,k==='Angle'?9:100]))) });
 for(const opt of sliders){

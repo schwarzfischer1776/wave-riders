@@ -4,11 +4,12 @@ import * as T from './three.module.js';
 
 const {sin,cos,min,max,exp,hypot}=Math;
 const rate=70,life=.60,count=Math.ceil(rate*life);
+const fanSize=40,maxFans=4;
 const sat=x=>min(1,max(0,x)),mix=(a,b,f)=>a+(b-a)*f;
 
 export function makeBleeding(scene,arms){
  const drops=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),
-   new T.MeshLambertMaterial({flatShading:true,emissive:0x45000b}),arms.length*(count+1));
+   new T.MeshLambertMaterial({flatShading:true,emissive:0x45000b}),arms.length*(count+1)+maxFans*fanSize);
  drops.name='Shoulder spray';drops.frustumCulled=false;
  drops.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(drops);
  const colors=[0xf50b33,0xb30726,0xff3a2e,0xd9062e].map(c=>new T.Color(c));
@@ -20,6 +21,29 @@ export function makeBleeding(scene,arms){
    pose.scale.set(radius,length,radius);pose.updateMatrix();
    drops.setMatrixAt(drops.count,pose.matrix);
    drops.setColorAt(drops.count++,colors[ink]);
+ }
+ // The board can clip either surfer. Keep this brief fan at the swept
+ // contact even as the arm, shoulder and board move away from each other.
+ function burst(r,hit,side,age){
+   const p=hit.point,force=.85+.45*sat(hit.g/9);
+   const carry=min(95,hit.speed)*(hit.playerArmLost?.78:.36);
+   for(let i=0;i<fanSize;i++){
+     const angle=2.39996*i+hit.time*7,seed=.5+.5*cos(i*17.83+p.s);
+     const fade=sat((.38+.2*seed-age)*8);
+     if(!fade)continue;
+     const spread=(1.2+3.4*seed)*force;
+     const vx=.86*side+spread*cos(angle),vs=spread*sin(angle);
+     const vy=force*(2.5+2.9*sin(i*7.31)+1.2*seed);
+     const drag=1.24+.92*seed,decay=exp(-age*drag),span=(1-decay)/drag;
+     // Streaks start with one end on the blade. Gravity and drag turn
+     // them into separate droplets over the next few tenths of a second.
+     const tail=i===0?0:(.012+.023*seed)*sat(1-age*4);
+     const x=p.x+vx*(span+tail),z=r.d-p.s-carry*span-vs*(span+tail);
+     const y=p.y+vy*(span+tail)-9.81*(age-span)/drag;
+     const radius=(.022+.027*seed)*fade;
+     const length=radius*1.35+tail*hypot(vx,vy,vs);
+     draw(x,y,z,vx*decay,vy*decay-9.81*span,-vs*decay,radius,length,i&3);
+   }
  }
  function stream(r,arm,i){
    const {mark,side}=arm,t=r.t,path=r.armWounds?.[i];
@@ -73,9 +97,17 @@ export function makeBleeding(scene,arms){
  function reset(){drops.visible=false;drops.count=0}
  function update(r){
    reset();
-   if(!r.lostArms||r.offshore||r.goreEnabled===false||r.crashAge>=0||r.over)return;
-   for(let i=0;i<arms.length;i++)if(r.lostArms&arms[i].bit)stream(r,arms[i],i);
+   if(r.offshore||r.goreEnabled===false||r.over)return;
+   if(!(r.crashAge>=0))for(let i=0;i<arms.length;i++)if(r.lostArms&arms[i].bit)stream(r,arms[i],i);
+   for(let i=(r.armLosses?.length??0)-1,n=0;i>=0&&n<maxFans;i--){
+     const {contact,side}=r.armLosses[i];
+     if(!(contact?.boardArm||contact?.bodyArm)||contact.glance||!(contact.playerArmLost||contact.otherArmLost))continue;
+     const age=r.t-contact.time;
+     if(age<0||age>=.58)continue;
+     burst(r,contact,side,age);n++;
+   }
    drops.visible=drops.count>0;
+   if(!drops.visible)return;
    drops.instanceMatrix.needsUpdate=true;
    if(drops.instanceColor)drops.instanceColor.needsUpdate=true;
  }

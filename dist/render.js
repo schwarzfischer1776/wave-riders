@@ -4,12 +4,13 @@ import {makeImpact} from './impact.js';
 import {makeBleeding} from './bleeding.js';
 import {updateTrafficArms} from './arm.js';
 import {makeOrgans} from './organs.js';
-import {aimReplay} from './replay.js';
-import {activeStrike,aimFollow,shotStrength} from './follow.js';
+import {aimReplay,aimReplayPOV} from './replay.js';
+import {activeStrike,aimFollow,aimWide,aimPOV,pullFromPOV} from './follow.js';
 import {adjustCamera,previewStrike} from './camera.js';
 import {makeSplash} from './splash.js';
+import {makeBow} from './bow.js';
 import {makeLens} from './lens.js';
-import {makePOV} from './pov.js';
+import {makePOV,aimFallPOV,makePOVRecovery} from './pov.js';
 import {makeOcean} from './ocean.js';
 import {makeScenery} from './scenery.js';
 import {makeSurfer,makeBoat,placeTraffic} from './models.js';
@@ -403,6 +404,7 @@ export class World{
    const scene=this.scene=new T.Scene();
    this.camera=new T.PerspectiveCamera(61,1,.065,570);
    scene.add(this.camera);this.pov=makePOV(this.camera);this.lens=makeLens(this.camera);
+   this.recovery=makePOVRecovery();
    scene.fog=new T.FogExp2(0xffdfbb,.0082);
    const hemi=new T.HemisphereLight(0xfff6ee,0x8bc4ef,1.92);
    const sun=new T.DirectionalLight(0xffefd7,2.38);sun.position.set(-5,9,-4);
@@ -419,6 +421,7 @@ export class World{
    this.strikes=makeStrikes(this.liveEffects);
    this.armLosses=makeArmLosses(this.liveEffects,this.hero[0],scene);
    this.others=[[],[]];this.trails=makeTrails(scene);this.spray=makeSpray(scene);this.splash=makeSplash(scene);
+   this.bow=makeBow(scene);
    this.closeout=makeCloseout(scene,this.camera);
    this.shadow=new T.Mesh(new T.CircleGeometry(1,28),new T.MeshBasicMaterial({transparent:true,color:0x001d3e,opacity:.31,depthWrite:false,side:T.DoubleSide}));
    this.shadow.geometry.rotateX(-Math.PI/2);scene.add(this.shadow);
@@ -433,15 +436,48 @@ export class World{
  fresh(r){
    this.strikes.reset();
    this.armLosses.reset();
+   this.recovery.reset();this.riderLook=null;
    this.prev=r;this.breakId=0;this.pieces.reset();this.camX=r.x;this.camY=r.y+(r.offshore?4.1:2.5);
    this.camPitch=-.21;this.camTurn=r.heading;this.camRoll=0;
    this.surfSlope=0;
    this.scene.fog.color.set(r.offshore?0xffbe94:0xffe2c6);this.scene.fog.density=r.offshore?.0053:.0088;
    for(const pool of this.others)for(const obj of pool)obj.visible=false;
  }
+ // The solver and the other replay angles still need the full head.
+ // Hide both its dry and underwater meshes only during this draw.
+ renderView(head){
+   if(!head){this.renderer.render(this.scene,this.camera);return}
+   const visible=head.visible;
+   head.visible=false;
+   try{this.renderer.render(this.scene,this.camera)}
+   finally{head.visible=visible}
+ }
+ // Only the player fades as the lens clears the back of their head.
+ // The regular materials are shared with traffic and the replay rigs.
+ renderPullback(hero,opacity){
+   if(!this.fades){
+     const copies=new Map();
+     this.fades=[];
+     hero.traverse(mesh=>{
+       if(!mesh.isMesh)return;
+       const original=mesh.material;
+       if(!copies.has(original)){
+         const fade=original.clone();
+         fade.transparent=true;fade.forceSinglePass=true;
+         copies.set(original,fade);
+       }
+       this.fades.push({mesh,original,fade:copies.get(original)});
+     });
+   }
+   for(const {mesh,fade} of this.fades){fade.opacity=opacity;mesh.material=fade}
+   try{this.renderer.render(this.scene,this.camera)}
+   finally{for(const {mesh,original} of this.fades)mesh.material=original}
+ }
  draw(r,dt,fp,review=null,cameraPreview=null){
    const sea=r.offshore,mode=+sea,cam=this.camera;
    const crashing=r.crashAge>=0;
+   const deathPOV=crashing&&fp&&!sea&&!review&&!cameraPreview&&r.options.povFall===1;
+   if(review)fp=!!review.pov&&!sea;
    if(crashing)fp=false;
    this.liveEffects.visible=!review;
    const fresh=!review&&r!==this.prev;
@@ -504,10 +540,24 @@ export class World{
        fx.blood.seek(c,c.hit,r.t-c.hit.time);
        const hit=organHit(c);fx.organs(c,hit,r.t-hit.time);
      }
-     aimReplay(cam,review.view,review.angle,review.zoom);
-     this.ocean(r,1);this.pov(r,false,glide,hero,1);this.lens(r,false,0,1);
-     this.renderer.render(this.scene,cam);return;
+     const pov=review.pov&&!sea;
+     let clearance=1;
+     if(pov)clearance=aimReplayPOV(cam,review,hero);
+     else aimReplay(cam,review.view,review.angle,review.zoom);
+     this.ocean(r,clearance);
+     const nose=this.pov(r,pov&&!review.view.player,glide,hero,clearance,1,review);
+     this.bow(r,nose);this.lens(r,false,0,clearance);
+     this.renderView(pov&&review.view.player?.getObjectByName('Head'));return;
    }
+   if(deathPOV){
+     const head=this.pieces.head;
+     const clearance=aimFallPOV(cam,r,head,this.riderLook);
+     if(r.life)this.recovery.remember(cam,r,clearance);
+     this.hitLens=false;
+     this.ocean(r,clearance);this.pov(r,false);this.bow(r);this.lens(r,false,0,clearance);
+     this.renderView(head);return;
+   }
+   if(!fp||sea){this.recovery.reset();this.riderLook=null}
    const pullback=crashing?sat(r.crashAge*4.4):0;
    const hz=sea?7.25:5.25+1.35*pullback+.57*glide;
    const back=fp?(sea?.88:.22):hz*(cam.aspect<.86?1.27:1);
@@ -563,7 +613,7 @@ export class World{
    const target=crashing?max(r.y+.1,r.fall.focus.y+.08):r.y;
    const y=fp&&!sea?this.eye.y:crashing?max(apron+1.28,target+2.1+.31*pullback):
      max(this.camY,apron+(fp?.69:sea?1.55:.96),r.y+(fp?.91:1.71));
-   const pitch=crashing?-atan((y-target)/back):fp?clamp((r.pitch*.25+slope*.4)-.098-.072*glide,-.56,.36)
+   const pitch=crashing?-atan((y-target)/back):fp?clamp((r.pitch*.25+slope*.4)-.098-.072*glide-.11*(r.jumpFlex||0),-.56,.36)
      :-.66*drop-.34*atan((y-r.y-.91)/back)+.034;
    this.camPitch=approach(this.camPitch,pitch,8,step);
    // Keep the rider framed when forced up by water behind the tail.
@@ -584,34 +634,40 @@ export class World{
    else cam.position.set(x+jolt*.17*sin(tick*58),y+jolt*.12*cos(tick*67),z);
    cam.rotation.set(this.camPitch+nod,yawCam,this.camRoll+shakeRoll,'YXZ');
    const fov=(fp?72:sea?63:60)+sat((r.speed-18)/31)*7+(cam.aspect<.8?10:0);
-   if(abs(cam.fov-fov)>.05){cam.fov=fov;cam.updateProjectionMatrix()}
+   if(abs(cam.fov-fov)>.05||this.hitLens&&cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
    // Keep the struck rider between the chase camera and the player
    // briefly. The camera settles back without changing the riding line.
    const previewHit=!sea&&cameraPreview==='hit';
    const previewWide=!sea&&cameraPreview==='wide';
    const strike=previewHit||previewWide?previewStrike(r):cameraPreview==='chase'?null:activeStrike(r);
-   const follow=strike&&(previewHit||this.followRider);
+   const follow=strike&&!previewWide&&(previewHit||this.followRider);
    const wide=strike&&!crashing&&!fp&&(previewWide||this.impactCamera);
+   // Start every hit frame at the chase lens, even during the last
+   // fraction of a degree of recovery. No residual zoom can accumulate.
+   this.hitLens=!!(follow||wide);
    if(!sea&&!fp&&!follow&&!wide)adjustCamera(cam,r);
-   if(follow){
-     aimFollow(cam,r,strike,fp,previewHit);
-     fp=false;hero.visible=!crashing;
-   }else if(wide){
-     const fallen=strike.fall;
-     const gap=r.d-strike.s+fallen.focus.z;
-     const strength=previewWide?1:shotStrength(r,strike);
-     const pull=Math.min(10,Math.max(0,gap+1.6))*strength;
-     cam.position.z+=pull;cam.position.x+=.24*pull;
-     cam.position.y=Math.max(y+.37*pull,S(cam.position.x,cam.position.z)+.75);
-     const original=cam.quaternion.clone();
-     cam.lookAt(r.x,r.y+.64,Math.min(5,Math.max(0,gap*.46)));
-     cam.quaternion.slerp(original,1-strength);
-     adjustCamera(cam,r,strength,strike);
-   }
-   const clearance=y-apron;
+   let visor=1,opacity=1;
+   if(follow&&fp){
+     if(r.options.povHit)aimPOV(cam,r,strike);
+     else{
+       const travel=pullFromPOV(cam,r,strike);
+       visor=1-T.MathUtils.smoothstep(travel,.03,.87);
+       opacity=T.MathUtils.smoothstep(travel,.47,1.96);
+       hero.visible=opacity>0;
+       fp=visor>0;
+     }
+   }else if(follow){
+     aimFollow(cam,r,strike,false,previewHit);
+   }else if(wide)aimWide(cam,r,strike,previewWide);
+   const clearance=fp&&!sea?this.recovery.rise(cam,r,cam.position.y-S(cam.position.x,cam.position.z)):y-apron;
+   // Preserve the actual gaze, including a glance at another surfer,
+   // if a wipeout begins before the next first-person frame.
+   if(fp&&!sea)(this.riderLook??=new T.Euler()).copy(cam.rotation);
    this.ocean(r,fp?clearance:1);
-   this.pov(r,fp,glide,hero,clearance);
+   const nose=this.pov(r,fp,glide,hero,clearance,visor);
+   this.bow(r,nose,visor);
    this.lens(r,fp,fresh?0:dt,clearance);
+   if(opacity>0&&opacity<1){this.renderPullback(hero,opacity);return}
    this.renderer.render(this.scene,cam);
  }
 }

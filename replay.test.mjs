@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {Ride} from './dist/ride.js';
 import {ReplayBuffer,ReplayView,replayEvents} from './dist/replay.js';
-import {activeStrike,impactRate,aimFollow,advanceShot,shotStrength} from './dist/follow.js';
+import {activeStrike,impactRate,aimFollow,advanceShot,shotStrength,shotDuration} from './dist/follow.js';
 import {makeImpact} from './dist/impact.js';
 import {Euler,Group,PerspectiveCamera,Vector3} from './dist/three.module.js';
 
@@ -164,7 +164,7 @@ function checkShot(r,hit){
  const time=r.t,original=liveState(r,fall),after=pose(clip,time);
  assert.equal(activeStrike(r),r.strikes[0]);
  assert.equal(impactRate(r,true,true),impactRate(r,true,false));
- assert.equal(impactRate(r,true,false),.29);
+ assert.equal(impactRate(r,true,false),r.options.hitSpeed/100);
  assert.equal(impactRate(r,false,false),1);
  checkShot(r,r.strikes[0]);
  assert.equal(view.target.x,fall.focus.x);
@@ -224,7 +224,7 @@ for(const speed of [36,80]){
  r.speed=speed;r.jump();
  approach(r,buffer,speed===36?28:68);
  const [hit]=r.strikes;
- for(let i=0;i<=90;i++){
+ for(let i=0;i<=Math.ceil(120*shotDuration(r.options));i++){
    checkShot(r,hit);
    r.tick(dt,{});
  }
@@ -359,16 +359,23 @@ for(const [follow,wide,fp] of [[false,true,true],[false,false,false]]){
 }
 {
  const {r,hit,position}=stationary(2);
- assert.equal(advanceShot(r,.1,true,true,true),.29);
+ const speed=r.options.hitSpeed/100;
+ assert.equal(advanceShot(r,.1,true,true,true),speed);
  const clock=hit.cameraTime;
  for(let i=0;i<20;i++)activeStrike(r);
  assert.equal(hit.cameraTime,clock);
  position.z=7;
- assert.ok(advanceShot(r,.02,true,true,true)>.29);
+ assert.equal(advanceShot(r,.02,true,true,true),speed);
  position.z=9;
- assert.equal(advanceShot(r,.02,true,true,true),1);
- assert.equal(activeStrike(r),undefined);
+ const recovering=advanceShot(r,.18,true,true,true);
+ assert.ok(recovering>speed&&recovering<1);
+ assert.equal(activeStrike(r),hit);
+ // A fast separation triggers a smooth one-way return. A late bounce
+ // into range must not prolong or restart the shot.
  position.z=1;
+ assert.ok(advanceShot(r,.08,true,true,true)>recovering);
+ assert.equal(advanceShot(r,.25,true,true,true),1);
+ assert.equal(activeStrike(r),undefined);
  assert.equal(advanceShot(r,.02,true,true,true),1);
  assert.equal(activeStrike(r),undefined);
 }

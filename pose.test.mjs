@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {Vector3} from './dist/three.module.js';
-import {makeSurfer} from './dist/models.js';
+import {makeSurfer,airStrokePose} from './dist/models.js';
 import {Ride} from './dist/ride.js';
 import {surfContact} from './dist/contact.js';
 import {ReplayBuffer,ReplayView} from './dist/replay.js';
@@ -44,7 +44,13 @@ for(const [steer,tuck,air,yaw] of [[0,0,0,0],[0,1,0,0],[-1,1,0,0],[1,1,0,0],
 const deck=rig.getObjectByName('Sunburst shortboard'),leash=rig.getObjectByName('Leash');
 for(const k of [.5,1,.25,0]){
  pose(0,.3,1,.42,0,0,0,0,.3,k);
- close(deck.position.z,.155*k);close(deck.position.y,-.084*k);close(deck.rotation.x,.105*k);
+ close(deck.position.z,airStrokePose.back*k);
+ close(deck.position.y,-airStrokePose.drop*k);
+ close(deck.rotation.x,airStrokePose.pitch*k);
+ if(k===1){
+   const tail=new Vector3(0,0,1.18).applyQuaternion(deck.quaternion).add(deck.position);
+   assert.ok(tail.z>1.45&&tail.y<-.38);
+ }
  close(leash.position.distanceTo(deck.position),0);
  assert.ok(leash.quaternion.equals(deck.quaternion));
  for(let i=0;i<2;i++){
@@ -56,7 +62,8 @@ for(const k of [.5,1,.25,0]){
 // Releasing extends the legs even when throttle holds poseCrouch at
 // one. The same action in flight uses the same range without relaunching.
 for(const airborne of [false,true]){
- const r=flat();r.crouch=1;
+ // Disable the extra dive force so the takeoff lasts beyond the squat.
+ const r=flat({diveBoost:0});r.crouch=1;
  if(airborne)r.jump();
  const height=()=>{
    pose(r.steer,r.poseCrouch,r.glide,r.t,r.bite,r.bank,r.airYaw,r.tremble,r.jumpFlex);
@@ -67,6 +74,7 @@ for(const airborne of [false,true]){
  for(let i=0;i<72;i++)r.tick(1/120,{up:true});
  const low=height();
  assert.ok(start-low>.17);assert.equal(r.jumpFlex,1);
+ if(airborne)assert.ok(r.air>1);
  const v=r.vy;
  r.releaseJump();close(height(),low);
  if(airborne)close(r.vy,v);

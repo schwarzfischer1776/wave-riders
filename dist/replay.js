@@ -5,6 +5,7 @@ import {axis,shore,chop,storm} from './water.js';
 import {underwater,setWaterUniforms,copyFall,showFall,fallInfo,injuryHit} from './breakaway.js';
 import {markFall} from './stains.js';
 import {woundWet} from './impact.js';
+import {aimFallPOV} from './pov.js';
 
 const before=3.5,after=1.65,afterDeath=3.5;
 const fields=('x y d speed vx vy heading pitch roll steer lean crouch poseCrouch jumpFlex airKick air airYaw airtime bank bite boardAngle '+
@@ -15,8 +16,15 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 // Keep the deciding collision as the start of the sequence. A loose
 // limb can hit another surfer later without replacing the original clip.
 export function replayEvents(clip){
- const result=[clip.impact,...clip.contacts],seen=new Set();
+ const result=[clip.impact,...clip.contacts];
  if(clip.impact.graze?.time>=clip.start)result.push(clip.impact.graze);
+ // A surfer can continue after an arm strike and have a different
+ // collision within the same recording. Keep the earlier pin for N.
+ const seen=new Set(result);
+ for(const frame of clip.frames)for(const {contact} of frame.armLosses??[]){
+   if(seen.has(contact)||contact.time<clip.start||contact.time>clip.end)continue;
+   seen.add(contact);result.push(contact);
+ }
  if(clip.goreEnabled)for(const frame of clip.frames)for(const body of frame.bodies){
    const hit=body.model.info?.hit;
    if(!hit)continue;
@@ -61,7 +69,7 @@ export class ReplayBuffer{
  clear(){
    this.history=[];this.clip=null;this.last=null;this.sea=null;this.models=new WeakMap();
  }
- capture(r){
+ capture(r,riderLook=null){
    if(r.over&&this.clip?.fatal&&this.clip.end>=this.clip.impact.time+afterDeath)return;
    const fresh=r.lastImpact&&r.lastImpact!==this.last;
    const frames=this.history,prev=frames.at(-1);
@@ -83,9 +91,25 @@ export class ReplayBuffer{
      if(o.s<r.d-20||o.s>r.d+85||Math.abs(o.x-r.x)>55)continue;
      a.traffic.push({x:o.x,s:o.s,yaw:o.yaw??0,skin:o.skin||1,id:o.id,lostArms:o.lostArms||0});
    }
-   if(r.crashAge>=0)a.bodies.push(snapshotBody(r.fall,this.models,'player',r));
+   if(r.crashAge>=0){
+     const player=snapshotBody(r.fall,this.models,'player',r);
+     player.rotation=r.fall.povMotion?.rotation.clone();
+     // Take the last riding angle into the tumble. The live ride clears
+     // the jump and airtime fields as soon as the fall starts.
+     player.model.entry??=riderLook?{x:riderLook.x,y:riderLook.y,z:riderLook.z}:
+       ridingAngle(prev?.crashAge<0?prev:a,r.surface);
+     a.bodies.push(player);
+   }
    for(const hit of r.strikes)a.bodies.push(snapshotBody(hit.fall,this.models,hit.id,hit));
-   if(r.goreEnabled!==false)for(const loss of r.armLosses)a.bodies.push(snapshotBody(loss.fall,this.models,'arm'));
+   if(r.goreEnabled!==false)for(const loss of r.armLosses){
+     const body=snapshotBody(loss.fall,this.models,'arm');
+     a.bodies.push(body);
+     // Keep the measured contact, never the live debris or its solver.
+     if(loss.contact?.boardArm||loss.contact?.bodyArm){
+       const {contact,side,npc,t}=loss;
+       (a.armLosses??=[]).push(body.model.loss??={contact,side,npc,t});
+     }
+   }
    frames.push(a);
    while(frames.length>1&&frames[0].t<a.t-before)frames.shift();
    if(fresh){
@@ -123,7 +147,8 @@ export class ReplayView{
  constructor(){
    this.group=new T.Group();this.water=underwater();
    this.effects=[];
-   this.ride={review:true,water:{particles:[]},strikes:[],armLosses:[],jolt:0,fall:{focus:{}},
+   this.ride={review:true,water:{particles:[]},strikes:[],armLosses:[],jolt:0,
+     fall:{focus:{},povMotion:{rotation:new T.Quaternion()}},
      phase(s){return s*this.coast.longitudinal},
      center(s,t){return axis(this.phase(s),t)*this.coast.lateral}};
    const r=this.ride;
@@ -145,9 +170,11 @@ export class ReplayView{
    const a=frames[lo],b=frames[hi],f=a===b?0:(time-a.t)/(b.t-a.t);
    const contact=Math.abs(time-impact.time)<1e-6?impact:
      impact.graze&&Math.abs(time-impact.graze.time)<1e-6?impact.graze:
-     clip.contacts.find(e=>Math.abs(time-e.time)<1e-6);
+     clip.contacts.find(e=>Math.abs(time-e.time)<1e-6)??
+     b.armLosses?.find(loss=>Math.abs(time-loss.contact.time)<1e-6)?.contact;
    const source=contact&&a.t===contact.time&&lo>0?frames[lo-1]:a;
-   this.impact=impact;r.fatal=clip.fatal;r.goreEnabled=clip.goreEnabled;r.npcHit=impact.kind==='board-body'||!!impact.boardKick;this.offset=time-impact.time;
+   this.impact=impact;r.fatal=clip.fatal;r.goreEnabled=clip.goreEnabled;
+   r.npcHit=!impact.boardArm&&(impact.kind==='board-body'||!!impact.boardKick);this.offset=time-impact.time;
    r.swallowed=impact.kind==='wave'&&this.offset>=0;
    r.t=time;r.coast=source.coast;r.options=source.options;r.offshore=a.offshore;
    // The next sample includes crossings between frames. The renderer
@@ -155,6 +182,7 @@ export class ReplayView{
    r.entries=b.entries;
    r.crashAge=source.crashAge;r.crashCount=source.crashCount;r.lostArms=r.goreEnabled?source.lostArms:0;
    r.armWounds=r.goreEnabled?source.armWounds:null;
+   r.armLosses=r.goreEnabled?b.armLosses:null;
    for(const k of fields)r[k]=mix(a[k],b[k],f);
    r.traffic=source.traffic.map(o=>{
      const n=b.traffic.find(v=>v.id===o.id);
@@ -168,7 +196,8 @@ export class ReplayView{
    }
    this.group.clear();setWaterUniforms(this.water,r);
    this.effects.length=0;
-   this.secondaryTarget=this.looseBoard=null;
+   this.player=this.entry=this.secondaryTarget=this.looseBoard=null;
+   const rotation=r.fall.povMotion.rotation.identity();
    this.target=r.traffic.find(o=>o.id===impact.otherId);
    for(const body of source.bodies){
      if(!r.goreEnabled&&body.id==='arm')continue;
@@ -186,7 +215,17 @@ export class ReplayView{
          wound:{x:p.x,y:p.y,s:origin-p.z},woundTrail:body.woundTrail});
      }
      const pos=next?{x:mix(body.x,next.x,f),y:mix(body.y,next.y,f),s:mix(body.s,next.s,f)}:body;
-     if(body.id==='player')r.fall.focus.y=pos.y;
+     if(body.id==='player'){
+       this.player=group;this.entry=body.model.entry;
+       // Interpolate the recorded camera motion, never integrate while
+       // seeking. An intact display rebuilds positions only.
+       if(body.rotation){
+         rotation.copy(body.rotation);
+         if(next?.rotation)rotation.slerp(next.rotation,f);
+       }
+       if(next)r.crashAge=mix(source.crashAge,b.crashAge,f);
+       r.fall.focus.y=pos.y;
+     }
      else if(body.id===impact.otherId){
        this.target=pos;
        if(impact.boardKick){
@@ -209,6 +248,38 @@ export function replayCamera(options){
  const percent=read(options?.replayZoom,65,160,100);
  // aimReplay scales the visible span, so a closer view uses less of it.
  return {angle:{yaw:yaw===77?1.34:yaw*Math.PI/180,pitch:pitch===16?.28:pitch*Math.PI/180},zoom:100/percent};
+}
+
+function ridingAngle(r,surface){
+ const x=r.x+8*Math.sin(r.heading),s=r.d+8*Math.cos(r.heading);
+ const slope=r.airtime?Math.atan2(r.vy,r.speed):
+   Math.atan((surface(x,s,r.t)-surface(r.x,r.d,r.t))/8);
+ // Match the live camera's YXZ Euler angles for the fall handoff.
+ return {y:-r.heading,z:-.21*r.bank,
+   x:clamp(.25*r.pitch+.4*slope-.098-.072*r.glide-.11*(r.jumpFlex||0),-.56,.36)};
+}
+
+// Replay can move in either direction. Rebuild the eye from the posed
+// rider or the recorded head at this instant, without live camera lag.
+export function aimReplayPOV(camera,{view,angle,zoom},hero){
+ const r=view.ride;
+ if(view.player){
+   aimFallPOV(camera,r,view.player.getObjectByName('Head'),view.entry);
+ }else{
+   const head=hero.getObjectByName('Windswept hair');
+   head.updateWorldMatrix(true,false);
+   camera.position.set(0,.009,-.104).applyMatrix4(head.matrixWorld);
+   const look=ridingAngle(r,r.surface);
+   camera.rotation.set(look.x,look.y,look.z,'YXZ');
+   camera.fov=72+7*clamp((r.speed-18)/31,0,1)+(camera.aspect<.8?10:0);
+ }
+ // Look around in the head's frame. Zoom changes the lens only, never
+ // the eye's location, including when a wave passes over the rider.
+ camera.rotateY(angle.yaw);camera.rotateX(angle.pitch);
+ camera.fov=360/Math.PI*Math.atan(Math.tan(camera.fov*Math.PI/360)*zoom);
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ const {x,y,z}=camera.position;
+ return y-r.surface(x,r.d-z,r.t);
 }
 
 // Frame the pair near impact and follow the affected rider afterwards.

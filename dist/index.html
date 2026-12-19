@@ -116,7 +116,7 @@
  </footer>
 </section>
 <section id="review" aria-labelledby="reviewName" hidden>
- <div id="reviewOrbit" title="Drag to orbit · Scroll to zoom"></div>
+ <div id="reviewOrbit" tabindex="-1" title="Drag to orbit · Scroll to zoom · Tap to hide controls"></div>
  <div id="contactPin" hidden aria-hidden="true"></div>
  <header>
   <div class="replay-label"><svg aria-hidden="true"><use href="#again"/></svg>Replay <span id="reviewForce"></span></div>
@@ -129,6 +129,7 @@
   <div id="reviewCameras" role="group" aria-label="Camera angle">
    <button data-camera="side">Side</button><button data-camera="chase">Chase</button>
    <button data-camera="above">Overhead</button><button data-camera="opposite">Reverse</button>
+   <button data-camera="pov" title="First person · Drag to look around" aria-label="POV, first person" hidden>POV</button>
   </div>
   <div id="transport">
    <button id="reviewPlay" title="Play or pause (Space)" aria-label="Play replay"><svg><use href="#play"/></svg></button>

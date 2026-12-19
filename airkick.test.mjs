@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {Ride} from './dist/ride.js';
+import {PerspectiveCamera,Vector3} from './dist/three.module.js';
+import {makePOV} from './dist/pov.js';
 
 const flat=(events=[])=>new Ride(false,e=>events.push(e),112,{amplitudeM:0,roughness:0,crowd:0});
 function advance(r,seconds,hz=120){
@@ -28,9 +30,10 @@ function kick(held,hz){
    assert.equal(control.airKick,0);
    assert.ok(r.airKick>=0&&r.airKick<=1);
    if(r.airKick>peak){peak=r.airKick;peakTime=i/hz}
-   if(i/hz>.25)assert.equal(r.airKick,0);
+   if(held===.6&&i/hz>=.08&&i/hz<.16)assert.ok(r.airKick>.8);
+   if(i/hz>.37)assert.equal(r.airKick,0);
  }
- assert.ok(Math.abs(peakTime-.065)<1/hz);
+ assert.ok(Math.abs(peakTime-.09)<1/hz);
  assert.ok(!r.airtime&&!r.airKick);
  assert.deepEqual(events,['jump','land']);
  return peak;
@@ -58,4 +61,16 @@ for(const hz of [60,120,240]){
  r.releaseBoard(2,false);advance(r,.025);
  assert.equal(r.airKick,0);
 }
-console.log('Airborne kick strength, timing and unchanged flight passed.');
+// The projected tip should move lower in the frame and remain visible.
+// Check it independently of the squat, including on a phone.
+for(const aspect of [16/9,.46]){
+ const camera=new PerspectiveCamera(72,aspect,.065,570),pose=makePOV(camera);
+ const r=flat();r.jump();advance(r,.5);
+ function noseY(kick){
+   const nose=pose({...r,airKick:kick},true,r.glide);
+   return nose.localToWorld(new Vector3(0,-.874,-1.34)).project(camera).y;
+ }
+ const start=noseY(0),end=noseY(1);
+ assert.ok(start-end>.14&&end>-.96);
+}
+console.log('Airborne kick strength, first-person motion, timing and unchanged flight passed.');

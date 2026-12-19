@@ -46,6 +46,7 @@ for(const hz of [60,110,120,240]){
  assert.ok(tap<quick&&quick<.2&&quick<half&&half<full);
  assert.ok(full>5.4**2/(2*9.81)&&full<2);
  near(arc(hz,1.2),full);
+ for(const earlyRelease of [0,65,180,350])near(arc(hz,.6,{earlyRelease}),full);
 }
 arc(120,0,{tapHeight:.35});
 arc(120,.2,{chargeTime:.2,fullHeight:4});
@@ -53,6 +54,8 @@ arc(120,1,{chargeTime:2,fullHeight:2.5});
 const profile=coastOptions({tapHeight:-1,fullHeight:99,chargeTime:.72,chargeJump:false});
 assert.deepEqual([profile.tapHeight,profile.fullHeight,profile.chargeTime,profile.chargeJump],[.05,4,.7,0]);
 assert.deepEqual(coastOptions(JSON.parse(JSON.stringify(profile))),profile);
+assert.equal(profile.earlyRelease,180);
+assert.deepEqual([-20,0,63,182,356].map(earlyRelease=>coastOptions({earlyRelease}).earlyRelease),[0,0,65,180,350]);
 
 // The charging pose is independent of board motion and its recovery
 // eases out even when no jump follows the button press.
@@ -223,17 +226,121 @@ for(const throughLanding of [false,true]){
  assert.deepEqual(events,['jump','land','jump']);
 }
 
-// A direct clash and an isolated arm hit both interrupt charging,
-// even if the second rider stays on the board after contact.
+// Jump again on the same frame the board touches down. The moving
+// water and the board's compression each contribute exactly once.
+for(const hz of [60,110,120,240])for(const lift of [-2,0,2])for(const speed of [1.7,5.4])for(const earlyRelease of [0,180]){
+ const events=[],r=flat({earlyRelease},e=>events.push(e));
+ r.surface=(x,s,t)=>lift*t;
+ r.jump(speed);r.beginJump();
+ for(let i=0;i<2*hz&&r.airtime;i++)r.tick(1/hz,{});
+ assert.ok(r.sinceLanding===0&&r.jumpCd>0&&r.charging&&!r.canJump());
+ const contact=r.jumpSupport(),compression=r.sinkRate,charge=r.charge;
+ assert.ok(contact>.7&&compression>0&&charge>0);
+ const height=r.options.tapHeight+charge**2*(r.options.fullHeight-r.options.tapHeight);
+ r.releaseJump();clear(r);
+ near(r.vy,lift+contact*Math.sqrt(2*9.81*height)-compression);
+ assert.ok(r.airtime&&r.manual&&r.vy>lift);
+ assert.equal(r.entries.filter(e=>e.board).length,1);
+ const vy=r.vy;r.releaseJump();assert.equal(r.vy,vy);
+ advance(r,.09,hz);assert.ok(r.air>.12);
+ assert.deepEqual(events,['jump','land','jump']);
+}
+
+// Release while descending before contact. Finish the current stroke
+// only if it reaches the wave. Sample both a jump and a free crest.
+for(const hz of [60,110,120,240])for(const manual of [true,false]){
+ function rebound(early,earlyRelease,action){
+   const events=[],r=flat({earlyRelease},e=>events.push(e));
+   r.releaseBoard(5.4,manual);r.beginJump();
+   const end=10.8/9.81-early;
+   while(r.t<end-1e-10)r.tick(Math.min(end-r.t,1/hz),{});
+   assert.ok(r.air>0&&r.charge===1);
+   const v=r.vy;r.releaseJump();assert.equal(r.vy,v);
+   if(action==='cancel')r.cancelJump();
+   if(action==='replace')r.beginJump();
+   if(action==='disable')r.applySettings({...r.options,chargeJump:0});
+   let peak=0;
+   for(let i=0;i<hz*.8;i++){
+     r.tick(1/hz,{});
+     if(Number.isFinite(r.sinceLanding))peak=Math.max(peak,r.air);
+   }
+   assert.equal(events.filter(e=>e==='jump').length,1+Number(peak>0));
+   assert.ok(r.entries.some(e=>e.board));
+   return peak;
+ }
+ for(const [ms,early] of [[65,.001],[180,.11],[350,.28]]){
+   const full=rebound(early,ms),partial=rebound(ms*.001-.035,ms);
+   assert.ok(full>1.2&&partial>.2&&partial<full*.5);
+   assert.equal(rebound(ms*.001+.015,ms),0);
+ }
+ if(manual)assert.equal(rebound(.001,0),0);
+ for(const action of ['cancel','replace','disable'])assert.equal(rebound(.10,180,action),0);
+}
+
+// Short and full holds spend one impulse at the actual moving waterline.
+// Neither the duration of the animation nor a repeated key-up can change it.
+for(const lift of [-2,0,2])for(const hz of [60,110,120,240]){
+ function launch(held){
+   const events=[],r=flat({},e=>events.push(e));
+   r.surface=(x,s,t)=>lift*t;
+   r.jump();
+   function until(t){while(r.t<t-1e-10)r.tick(Math.min(t-r.t,1/hz),{})}
+   const release=10.8/9.81-.10;
+   until(release-held);r.beginJump();until(release);
+   let pushes=0,launchSpeed;
+   const push=r.water.pushOff.bind(r.water);
+   r.water.pushOff=(ride,reach,impulse)=>{
+     assert.equal(ride.sinceLanding,0);near(ride.y,ride.surface(ride.x,ride.d,ride.t));
+     pushes++;launchSpeed=lift+impulse/ride.options.mass-ride.sinkRate;
+     push(ride,reach,impulse);
+   };
+   r.releaseJump();r.releaseJump();clear(r);
+   for(let i=0;i<.2*hz&&r.sinceLanding!==0;i++){
+     assert.equal(pushes,0);near(r.vy,lift+5.4-9.81*r.t);
+     r.tick(1/hz,{});
+   }
+   r.releaseJump();
+   assert.equal(pushes,1);near(r.vy,launchSpeed);
+   assert.ok(r.manual&&r.airtime&&r.vy>lift);
+   assert.deepEqual(events,['jump','land','jump']);
+   return r.vy;
+ }
+ assert.ok(launch(.6)>launch(.025));
+}
+
+// A long early-release window must not steal an immediate rail push
+// on a natural skim. With the window off all supported skims stay live.
+for(const [earlyRelease,vy] of [[350,-1],[0,-8]]){
+ const r=skimming(.1,.6,vy);r.airMax=1;r.options.earlyRelease=earlyRelease;
+ const support=r.jumpSupport();
+ assert.ok(support>0);
+ r.releaseJump();near(r.vy,vy+support*Math.sqrt(2*9.81*r.options.fullHeight));
+}
+
+// A new press after landing still has to wait for recovery, even when
+// the rider cancelled the previous hold after touching down.
+{
+ const r=flat();r.jump();r.beginJump();
+ advance(r,1.12);assert.ok(r.jumpSupport()>0&&r.jumpCd>0);
+ r.cancelJump();r.beginJump();assert.equal(r.jumpSupport(),0);
+ r.releaseJump();advance(r,.1);assert.ok(!r.airtime&&!r.emerging);
+}
+
+// Only a wipeout interrupts charging. An isolated arm injury does not
+// release the legs or eat the next Space-up event, even in classic mode.
 for(const speed of [36,82]){
  const r=flat({hearts:3,bodyHits:0});r.x=-10;r.speed=speed;r.beginJump();
  r.traffic=[{x:r.x+(speed===82?.78:0),s:5,v:6,skin:3,yaw:0,deflect:0,id:1}];
  r.advanceRider=(o,h)=>{o.s+=o.v*h};
  for(let i=0;i<30&&r.charging;i++)r.tick(1/120,{});
- assert.ok(r.lastImpact);clear(r);
- if(speed===36){assert.ok(r.crashAge>=0);r.beginJump();clear(r)}
- else assert.ok(r.lostArms&&r.crashAge<0);
- r.releaseJump();assert.ok(!r.manual&&!r.airtime);
+ assert.ok(r.lastImpact);
+ if(speed===36){
+   assert.ok(r.crashAge>=0);clear(r);r.beginJump();clear(r);
+   r.releaseJump();assert.ok(!r.manual&&!r.airtime);
+ }else{
+   assert.ok(r.lostArms&&r.crashAge<0&&r.charging&&r.charge>0);
+   r.releaseJump();clear(r);assert.ok(r.manual&&r.airtime);
+ }
 }
 
 // High Seas and the instant preference keep the original press impulse.

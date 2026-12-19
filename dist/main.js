@@ -40,7 +40,7 @@ function watch(){
  if(!replayEnabled||!tape.clip)return;
  const over=state==='over';
  switchState('review');hud.hidden=true;
- review.open({...tape.clip,goreEnabled:goreEnabled&&tape.clip.goreEnabled},world,over?'Results':'Pause',coast);
+ review.open({...tape.clip,goreEnabled:goreEnabled&&tape.clip.goreEnabled},world,over?'Results':'Pause',coast,fp);
 }
 function endReview(){
  world.draw(r,0,fp);
@@ -159,7 +159,7 @@ function settings(){
    for(const opt of sliders){
      const n=draft[opt.key],input=$('cfg-'+opt.key);
      const display=opt.step===1/3?Math.round(n*10)/10:n;
-     const value=(opt.key==='barrelSpeed'||opt.key==='hitSlow'||opt.band&&opt.key.endsWith('Count'))&&n===0?'Off':display+opt.unit;
+     const value=(opt.key==='barrelSpeed'||opt.key==='hitSlow'||opt.key==='earlyRelease'||opt.key==='squatDamping'||opt.band&&opt.key.endsWith('Count'))&&n===0?'Off':display+opt.unit;
      if(opt.choice){$('cfg-hearts-'+n).checked=true;continue}
      if(opt.toggle){input.checked=!!n;continue}
      input.value=sliderPosition(opt,n);
@@ -171,14 +171,15 @@ function settings(){
      input.style.setProperty('--level',100*(input.valueAsNumber-input.min)/(input.max-input.min)+'%');
      $('out-'+opt.key).textContent=value;
    }
-   for(const key of ['tapHeight','fullHeight','chargeTime'])$('cfg-'+key).disabled=!draft.chargeJump;
+   for(const key of ['tapHeight','fullHeight','chargeTime','earlyRelease','squatDamping'])$('cfg-'+key).disabled=!draft.chargeJump;
+   $('cfg-hitSpeed').disabled=draft.hitSlow===0;
    $('cfg-hearts').hidden=!!draft.healthMode;
    $('contactRules').textContent=draft.bodyHits?
-     'Board taps are safe. Land on their board to kick it away. Hard arm contact can injure a shoulder while you keep riding.':
+     'Board taps are safe. Land on their board to kick it away. A hit to just an arm lets both riders keep surfing.':
      'Classic collisions. Even a board tap or a limb collision can knock you off.';
    $('lifeRules').textContent=(draft.healthMode?
      'Harder hits cost more health. At 0% the run ends.':
-     'Each fall costs one heart.')+' Deep cuts are fatal, as are body hits of 75 g or more.'+
+     'Each fall costs one heart.')+' Leg, torso and head cuts are fatal, as are torso hits of 75 g or more.'+
      (r&&!waiting?' Mode changes apply next ride.':'');
    if(!$('panel-mix').hidden)drawWavePreview($('wavePreview'),draft);
    previewCamera();
@@ -192,7 +193,7 @@ function settings(){
    setGoreEnabled($('cfg-gore').checked);
    if(afterRun){dismiss();return}
    if(r){
-     if(r.crashAge>=0){r.pendingSettings=coast;resume();return}
+     if(r.crashAge>=0&&!cameraOnly){r.pendingSettings=coast;resume();return}
      if(cameraOnly){
        // Editing the lens should not reset a turn near the course edge,
        // water contact, or a mid-air spin. Keep recorded frames immutable.
@@ -212,14 +213,16 @@ function settings(){
    sync();
  }
  const water='<p class="setting-line"><svg aria-hidden="true"><use href="#wave"/></svg><span><strong><span id="particle-count"></span> particles</strong> simulate water pressure. <span id="pressure-note"></span></span></p>';
- const jump='<p class="setting-note">Tap <strong>'+(touch?'Jump':'Space')+'</strong> to hop. Hold to squat, then release to push the board down. A deeper squat reaches farther. You need water under the board for lift.</p>';
+ const jump='<p class="setting-note">Tap <strong>'+(touch?'Jump':'Space')+'</strong> to hop. Hold to squat. For a rebound, release at touchdown or up to the selected time before it. The earliest releases give less lift.</p>';
  const air='<p class="setting-note">Press '+(touch?'Tuck':'↑ or W')+' again in midair to dive (<strong id="dive-extra"></strong>, <strong id="dive-total"></strong> total downward acceleration).</p>';
  const joints='<p class="setting-note" id="lifeRules"></p>'+
    scale(options.get('bodyHits'))+
-   '<p class="setting-note" id="contactRules"></p>';
+   '<p class="setting-note" id="contactRules"></p>'+
+   scale(options.get('tearOnContact'))+
+   '<p class="setting-note">Lose an arm even on light contact with a board or body. Arm-to-arm brushes keep their usual rules.</p>';
  const turns='<p class="setting-note">Hold <strong>'+leanKey+'</strong> for the full steering angle. Boost adds board lean. Glide reduces speed loss when turning without '+(touch?'Tuck':'↑ or W')+'.</p>';
  const courseNote='<p class="setting-note">Set Other surfers to <strong>0%</strong> to ride solo. Set Barrel speed to <strong>0%</strong> to turn off the chase.</p>';
- const spray='<p class="setting-note">Adjust spray and first-person droplets. Change simulated particles under <strong>Terrain</strong>.</p>';
+ const spray='<p class="setting-note">Adjust nose foam, spray and first-person droplets. Change simulated particles under <strong>Terrain</strong>.</p>';
  const motion='<p class="setting-note">Camera shake adds vibration over chop. Leg tremor makes the rider’s knees shake under load.</p>';
  const visualSwitch=(key,label,description)=>
    '<label class="motion-setting"><span>'+label+'</span><input id="cfg-'+key+'" type="checkbox" role="switch" aria-describedby="note-'+key+'"></label>'+
@@ -231,7 +234,8 @@ function settings(){
  const sections=[
    {id:'athlete',label:'Athlete',icon:'<circle cx="12" cy="5" r="3"/><path d="M3 9l9 2 9-2M12 11v4l-5 7m5-7 5 7"/>',
     body:group('Turning &amp; speed',['angle','waterNormal','response','shiftBoost','drift','speed','turnGlide'],turns)+
-      group('Jump &amp; board',['chargeJump','tapHeight','fullHeight','chargeTime'],jump+scale(options.get('mass'))+scale(options.get('absorption')))+
+      group('Jump &amp; board',['chargeJump','tapHeight','fullHeight','chargeTime','earlyRelease'],jump+scale(options.get('mass'))+scale(options.get('absorption'))+
+        scale(options.get('squatDamping'))+'<p class="setting-note">Hold <strong>'+(touch?'Jump':'Space')+'</strong> to cushion bumps and landings. The deeper the squat, the more your legs absorb.</p>')+
       group('In the air',['airAngle','airNormal','airResponse','airSteer','diveBoost'],air)+
       group('Collisions',['healthMode','hearts'],joints+scale(options.get('shoulderLimit'))+scale(options.get('hipLimit')))},
    {id:'terrain',label:'Terrain',icon:'<path d="M2 17 10 4l5 8 3-5 5 10M2 21h20M7 9l3 2 3-2"/>',
@@ -245,13 +249,12 @@ function settings(){
    {id:'visuals',label:'Visuals',icon:'<path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/>',
     body:group('Camera &amp; replay',[],
       visualSwitch('replay','Wipeout replay','Review the latest impact on either track from Pause or results.')+
-      visualSwitch('follow-rider','Follow hit rider','Widen the view to keep both riders in sight. Overrides Impact camera.')+
+      visualSwitch('follow-rider','Follow hit rider','Track the other surfer briefly. Overrides Impact camera. Adjust first person in Camera → POV.')+
       visualSwitch('impact-camera','Impact camera','With follow off, briefly pull back in chase view.')+
       scale(options.get('jumpMeter'))+
       '<p class="setting-note">Turn off to judge your squat by the rider’s stance alone.</p>')+
       group('Motion',['shake','tremor'],motion+
-      scale(options.get('hitSlow'))+
-      '<p class="setting-note">Speed returns as the camera settles. Set to 0 to keep the camera move at normal speed.</p>')+
+      '<button class="wave-reset" type="button" id="tune-shot">Tune hit shot &amp; slow motion <span aria-hidden="true">→</span></button>')+
       group('Impact effects',[],
         visualSwitch('gore','Cartoon gore','Show blood, separated limbs and organs. Turn off for intact falls and water spray only.')+
         scale(options.get('spray'))+spray)},
@@ -294,6 +297,11 @@ function settings(){
    };
  });
  $('tune-waves').onclick=()=>{const i=tabs.indexOf($('tab-mix'));scroll[i]=0;selectTab(i)};
+ $('tune-shot').onclick=()=>{
+   const i=tabs.indexOf($('tab-camera'));
+   scroll[i]=0;selectTab(i);$('view-hit').click();$('shot-motion').click();
+   $('shot-motion').focus({preventScroll:true});
+ };
  for(const {size,controls} of bands)$('reset-'+size).onclick=()=>{
    for(const opt of controls)draft[opt.key]=opt.value;
    sync();
@@ -314,7 +322,7 @@ function settings(){
    airResponse:'How quickly the board turns toward the angle you choose in midair.',
    airSteer:'How much air resistance changes your direction. At 0% you can still rotate the board to prepare for landing.',
    diveBoost:'Extra downward acceleration during a dive. At 0% you fall normally. At 100% you add 1 g and at 600% you add 6 g.',
-   shoulderLimit:'Peak load each shoulder can withstand during a fall. Raise it to make separation less likely.',
+   shoulderLimit:'Peak load each shoulder can withstand in an arm strike or a fall. Raise it to make separation less likely.',
    hipLimit:'Peak load each hip can withstand during a fall. Raise it to make separation less likely.',
    particles:'How many water particles interact with the board. Higher counts take more processing power.',
    spray:'How much spray you see. Set to 0% to hide it without changing the physics.',
@@ -329,7 +337,7 @@ function settings(){
    if(opt.choice){input.onchange=e=>{draft[opt.key]=Number(e.target.value)};continue}
    const hint=opt.hint||hints[opt.key];
    if(hint){input.title=hint;input.setAttribute('aria-description',hint)}
-   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked);if(['chargeJump','healthMode','bodyHits'].includes(opt.key))sync()};continue}
+   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked);if(opt.camera||['chargeJump','healthMode','bodyHits'].includes(opt.key))sync()};continue}
    input.oninput=()=>{draft[opt.key]=sliderValue(opt,input.valueAsNumber);sync()};
    if(opt.centered)input.onkeydown=e=>{
      const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
@@ -404,9 +412,9 @@ function aftermath(now){
  if(state!=='over'||offshore||!r)return;
  const delta=(now-last)/1000,dt=Math.min(.09,delta);last=now;
  if(dt>0){
-   r.advanceCrash(dt*.65*advanceShot(r,delta,followRider,impactCamera,false));
+   r.advanceCrash(dt*.65*advanceShot(r,delta,followRider,impactCamera,fp));
    if(replayEnabled&&tape.clip)tape.capture(r);
-   world.draw(r,dt,false);
+   world.draw(r,dt,fp);
  }
  frame=requestAnimationFrame(aftermath);
 }
@@ -534,7 +542,7 @@ function loop(now){
  if(waiting)r.idle(dt);
  else for(let i=0;i<steps;i++){
    r.tick(dt/steps,keys);
-   if(replayEnabled)tape.capture(r);
+   if(replayEnabled)tape.capture(r,fp?world.riderLook:null);
  }
  // Resizing clears the WebGL canvas. Do it before drawing so a busy
  // impact frame isn't replaced by an empty screen as quality adapts.

@@ -3,11 +3,15 @@ import {surfContact,sampleFall,fallContact,sampleWounds} from './contact.js';
 import {releaseOtherArm} from './arm.js';
 import {placeTraffic} from './models.js';
 import {Ragdoll} from './ragdoll.js';
+import {makeHeadTumble} from './tumble.js';
 import {RailWater} from './parcels.js';
 import {coastOptions,coastScale,carveBank} from './settings.js';
 const {sin,cos,min,max,abs,exp,atan2,atan}=Math;
 const degree=Math.PI/180, gravity=9.81, referenceMass=85, criticalLoad=75;
-const pressTime=.035;
+const pressTime=.035,kickTime=.09;
+// Only an imminent touchdown can displace an already supported skim.
+// Longer early-release settings extend the wait before this final stroke.
+const landingStroke=.065;
 // Extra displacement relative to the original board, spread over a
 // 0.9 m² waterplane. At speed, planing lift carries part of the load.
 // Limit the rise of lighter riders so the keel still skims the water.
@@ -54,7 +58,7 @@ export class Ride {
    this.health=100;this.lastDamage=0;
    this.life=offshore?3:this.options.healthMode?1:this.options.hearts;
    this.endDistance=null;this.peak=this.speed;this.over=false;this.manual=false;this.emerging=false;this.jumpCd=0;this.next=offshore?64:31; this.traffic=[]; this.serial=0;
-   this.charging=false;this.charge=this.jumpFlex=0;
+   this.charging=this.landingCharge=false;this.charge=this.jumpFlex=0;this.airStroke=null;
    this.wallRun=this.wallPhase=this.wallGrace=this.bestWall=0;
    this.lastBarrel=-100;this.popWindow=0;this.wasGas=false;this.dive=false;this.buildTraffic();
  }
@@ -213,19 +217,25 @@ export class Ride {
  }
  beginJump(){
    if(this.offshore||!this.options.chargeJump)return this.jump();
-   // The rider can bend in flight and during landing recovery. Only
-   // releasing the button while supported can push against the water.
+   // The rider can bend in flight and during landing recovery.
    if(!this.over&&this.crashAge<0)this.charging=true;
  }
  cancelJump(){
-   this.charging=false;this.charge=0;
+   this.charging=this.landingCharge=false;this.charge=0;
+   // Cancel any unspent push, keeping the visible pose for the ragdoll.
+   if(this.airStroke)this.airStroke.charge=0;
  }
  // The stance shortens the legs by up to 20 cm. Even a tap has a
  // small ankle stroke. Measure the actual hull, not the trailing fins.
  get jumpReach(){return .045+.20*this.jumpFlex}
+ // Only the active jump squat adds travel. An accelerator tuck, passive
+ // knee flex or the animation after release doesn't store a second push.
+ get squatDamping(){
+   return this.charging&&this.options.chargeJump&&!this.offshore?this.jumpFlex*this.options.squatDamping*.01:0;
+ }
  jumpSupport(){
    if(!this.charging||this.offshore||!this.options.chargeJump||this.over||this.crashAge>=0||
-     this.jumpCd>0||this.emerging||this.manual)return 0;
+     (this.jumpCd>0&&!this.landingCharge)||this.emerging||this.manual)return 0;
    return this.water.jumpSupport(this,this.jumpReach,this.airtime?pressTime:0);
  }
  // The board moves down relative to the rider during extension, then
@@ -241,29 +251,49 @@ export class Ride {
  get airKick(){
    if(!this.airtime||!this.airStroke)return 0;
    const {time,strength,from}=this.airStroke,age=this.t-time;
-   const t=sat(age<.065?age/.065:(.245-age)/.18);
-   const start=age<.065?from:0;
-   return (start+(strength-start)*t*t*(3-2*t))*sat(this.air/.20);
+   const t=sat(age<kickTime?age/kickTime:1-(age-kickTime)/.28);
+   const start=age<kickTime?from:0;
+   // The tail sweeps through almost 40 cm. Draw the board back under
+   // the rider before touchdown, even on a short hop or a steep dive.
+   return min(sat(this.air/.40),start+(strength-start)*t*t*(3-2*t));
  }
  releaseJump(){
    if(!this.charging)return;
-   const support=this.jumpSupport();
-   if(!support){
-     if(this.airtime&&!this.offshore&&!this.over&&this.crashAge<0){
-       const q=this.charge,from=this.airKick;
-       this.airStroke={time:this.t,from,strength:max(from,.22+.78*q*q*(3-2*q))};
-     }
-     return this.cancelJump();
+   const support=this.jumpSupport(),reach=this.jumpReach,charge=this.charge;
+   // On the way back from a crest the nose may touch first. If the
+   // board will land during the press, load the legs at impact instead
+   // of spending the entire push braking the descent on that one rail.
+   const look=min(landingStroke,this.options.earlyRelease*.001);
+   const landing=look>0&&support&&this.airtime&&this.airMax>=.18&&charge>0&&
+     this.y+(this.vy-.5*gravity*look)*look<=this.surface(
+       this.x+this.vx*look,this.d+this.speed*cos(this.heading)*look,this.t+look);
+   if(!support||landing){
+     const from=this.airKick;
+     this.cancelJump();
+     if(this.airtime&&!this.offshore&&!this.over&&this.crashAge<0)
+       this.airStroke={time:this.t,from,reach,charge,strength:max(from,.34+.66*charge*charge*(3-2*charge))};
+     return;
    }
+   this.pushJump(charge,reach,support);
+ }
+ // Water contact is already established, including for a leg stroke
+ // that began in the air. Spend the charge and water impulse just once.
+ pushJump(charge,reach,support){
    this.airStroke=null;
    const {tapHeight,fullHeight}=this.options;
    // Keep quick presses near the tap height. Convert the charged height
    // to takeoff speed, then add wave motion and rebound exactly once.
-   const height=tapHeight+(fullHeight-tapHeight)*this.charge**2;
+   const height=tapHeight+(fullHeight-tapHeight)*charge**2;
    const impulse=Math.sqrt(2*gravity*height)*support;
-   this.jumpStroke={time:this.t,reach:this.jumpReach};
-   this.water.pushOff(this,this.jumpReach,this.options.mass*impulse);
-   if(!this.airtime)return this.jump(impulse);
+   this.jumpStroke={time:this.t,reach};
+   this.water.pushOff(this,reach,this.options.mass*impulse);
+   if(!this.airtime){
+     // A nearly spent stroke can cushion the landing without a new arc.
+     if(this.sinceLanding===0&&impulse<=this.sinkRate){
+       this.sinkRate-=impulse;this.cancelJump();return;
+     }
+     return this.launchJump(impulse);
+   }
    // The existing arc already contains the crest velocity and any
    // downward momentum. Spend one push without restarting airtime.
    this.cancelJump();this.manual=true;this.jumpCd=.78;
@@ -272,6 +302,9 @@ export class Ride {
  }
  jump(liftSpeed=5.4){
    if(!this.canJump())return;
+   this.launchJump(liftSpeed);
+ }
+ launchJump(liftSpeed){
    // Inherit the moving takeoff surface, including when jumping immediately at the start.
    const h=.025;
    const lift=(this.surface(this.x+h*this.vx,this.d+h*this.speed*cos(this.heading),this.t+h)-this.y)/h;
@@ -287,6 +320,7 @@ export class Ride {
  // The board's centre relative to its unloaded trim is y - sink. Carry
  // this position into the arc without snapping up to the water surface.
  releaseBoard(vy,manual){
+   this.landingCharge=false;
    if(manual)this.cancelJump();
    this.vy=vy;this.manual=manual;this.waterLoad=0;
    this.emerging=this.sink>0;
@@ -331,23 +365,38 @@ export class Ride {
  }
  // Evaluate a local strike over its short impulse interval using the
  // same joint solver as a fall. A failed shoulder unloads the rider.
- armContact(hit){
+ armContact(hit,prev){
    const side=hit.armSide,bit=side<0?1:2;
    if(this.lostArms&bit)return false;
    const fall=new Ragdoll();
    // The shoulder test is gameplay. Always evaluate it, even when the
    // detached limb and its effects are hidden for this ride.
-   const cut=fall.releaseArm(side,{...this,goreEnabled:true,poseCrouch:this.poseCrouch,airKick:this.airKick,impactPoint:hit.impactPoint,impactDir:hit.impactDir,
-     impactImpulse:hit.impulse,impactG:hit.g});
+   const pose={...this,goreEnabled:true,poseCrouch:this.poseCrouch,airKick:this.airKick,
+     impactPoint:hit.impactPoint,impactDir:hit.impactDir,impactImpulse:hit.impulse,impactG:hit.g};
+   if(hit.armBit){
+     // At speed a hand may travel a metre between ticks. Start it at the
+     // same interpolated pose and time as the measured contact.
+     const {point,time,fraction}=hit.contact;
+     pose.t=time;pose.x=point.x-hit.impactPoint.x;
+     pose.d=point.s+hit.impactPoint.z;pose.y=point.y-hit.impactPoint.y-pose.deckHeight;
+     pose.boardAngle=prev.angle+fraction*(pose.boardAngle-prev.angle);
+     for(const key of ['pitch','roll','steer','poseCrouch','glide','bite','bank','airYaw','tremble','jumpFlex','airKick'])
+       pose[key]=prev[key]+fraction*(pose[key]-prev[key]);
+   }
+   const cut=fall.releaseArm(side,pose,hit.tear);
    if(!cut)return false;
    this.lastImpact=hit.contact;
    this.lostArms|=bit;
    hit.contact.playerArmLost=true;hit.contact.shoulderG=cut.peak;
-   if(this.goreEnabled!==false)this.armLosses.push({s:this.d,t:this.t,side,fall});
+   if(this.goreEnabled!==false){
+     fall.advance(this.t-pose.t);
+     this.armLosses.push({s:pose.d,t:pose.t,side,fall,contact:hit.armBit?hit.contact:null});
+   }
    this.impactG=hit.g;this.jolt=.16;
    if(this.options.healthMode){
-     this.loseHealth(clamp(15+cut.peak/4,25,50));
-     // A lethal shoulder injury proceeds into the normal final fall.
+     const damage=clamp(15+cut.peak/4,25,50);
+     // An isolated board or body strike to the arm cannot take the last HP.
+     this.loseHealth(hit.armBit?min(this.health-1,damage):damage);
      if(!this.life)return false;
    }
    this.emit('impact',(side<0?'Left':'Right')+' shoulder  ·  '+cut.peak.toFixed(1)+' g');
@@ -405,7 +454,9 @@ export class Ride {
    });
    if(!this.armLosses.length)return;
    this.armLosses=this.armLosses.filter(hit=>{
-     if(this.t-hit.t>1.65||this.d-hit.s+hit.fall.cuts[0].child.position.z>12)return false;
+     // Keep the board strike in replay even when the passing rider
+     // quickly leaves the chase camera's view.
+     if(this.t-hit.t>1.65||(!hit.contact&&this.d-hit.s+hit.fall.cuts[0].child.position.z>12))return false;
      hit.fall.advance(this.t-hit.t);
      this.collectEntries(hit.fall);
      return true;
@@ -471,6 +522,7 @@ export class Ride {
    this.resumeSpeed=this.speed*(this.brush?.82:clamp(1-hit.impulse/max(this.speed,1),.43,.78));
    if(!this.fall)this.fall=new Ragdoll();
    this.fall.start(this);
+   this.fall.povMotion=makeHeadTumble();
    // An intact display rig may have different drag after a joint would
    // have failed. Keep the original trajectory for a playable recovery.
    if(this.goreEnabled===false&&this.life){
@@ -504,6 +556,7 @@ export class Ride {
    const check=this.fallTargets.size>0;
    if(check)sampleFall(fall,false);
    this.fall.advance(this.t-this.fall.startTime);
+   this.fall.povMotion?.update(this.fall.head.q,this.fall.age,this.options.povTumble);
    this.collectEntries(this.fall);
    if(this.recoveryFall)fall.advance(this.t-fall.startTime);
    if(check)sampleFall(fall,true);
@@ -612,7 +665,11 @@ export class Ride {
    // staying tucked continues to streamline the rider after that pulse.
    const press=gas?17*(1-this.crouch):0;
    const support=gravity+curvature+press;
-   this.waterLoad=approach(this.waterLoad,clamp(support/gravity,0,3.8),10,dt);
+   const damping=this.squatDamping;
+   const load=clamp(support/gravity,0,3.8);
+   // Only the upward bump is cushioned. Preserve the deliberate tuck
+   // pressure and the actual force needed to leave a falling surface.
+   this.waterLoad=approach(this.waterLoad,load-.65*damping*max(0,load-1-press/gravity),10,dt);
    if(support>=0)return;
    // Use a shorter span for velocity so the tangent does not lag a
    // sharp crest, which would otherwise delay release at high frame rates.
@@ -634,7 +691,7 @@ export class Ride {
    // over it. Compare the projected trajectory from the submerged
    // board, including rebound speed, with the moving water across a
    // short extension stroke. A larger drop still releases at this crest.
-   const reach=.22*(this.options.absorption??0)*.01;
+   const reach=.22*(this.options.absorption??0)*.01+.20*damping;
    if(reach>0){
      const start=this.y-this.sink;
      let gap=0;
@@ -769,7 +826,7 @@ export class Ride {
  // Animation follows measured load and never perturbs steering input.
  riderFeedback(dt,x,s,t){
    const wet=this.grip,lean=sat((abs(this.bank)-.23)/.35);
-   // Bend the knees without applying throttle or altering crest release.
+   // Bend the knees without applying throttle.
    // Keep the extension smooth through takeoff and cancelled jumps.
    if(this.charging){
      const next=this.charge+dt/this.options.chargeTime;
@@ -788,7 +845,7 @@ export class Ride {
      this.coast.roughness*abs(chop(this.x,this.d,this.t)-chop(x,s,t))/dt:0;
    const absorption=(this.options.absorption??0)*.01;
    const rough=wet*sat(impact*.75);
-   this.chopLoad=approach(this.chopLoad,rough*(1-.65*absorption),12,dt);
+   this.chopLoad=approach(this.chopLoad,rough*(1-.65*absorption)*(1-.65*this.squatDamping),12,dt);
    // The board follows the ripple. The knees take up some of that
    // motion before it reaches the upper body, then extend more slowly.
    const flex=this.kneeFlex??0;
@@ -930,6 +987,10 @@ export class Ride {
      if(!sea&&!this.manual&&this.airMax<.18&&this.air>=.18)this.emit('jump');
      this.airMax=max(this.airMax,this.air);
      if(this.y<=ground){
+       // Interpolate contact within this step, so the remaining leg
+       // extension does not depend on which frame detected the landing.
+       const stroke=this.airStroke,depth=ground-this.y;
+       const age=stroke?this.t-stroke.time-dt*depth/max(1e-9,prev.air+depth):Infinity;
        // The surface can be moving up or down under a boat travelling
        // across a sloping wall, even if it is level straight ahead.
        const waterV=(ground-S(x,s,t))/dt;
@@ -942,10 +1003,14 @@ export class Ride {
              board:true,kind:'Landing',power};
            this.entries=this.entries.filter(e=>this.t-e.time<2.1).slice(-47).concat(entry);
          }
-         this.sinkRate=this.options.immersion*.01*min(1.45,this.landingSpeed*.075)*Math.sqrt(this.options.mass/referenceMass);
-         this.waterLoad=min(3.8,1+.21*this.landingSpeed);
+         // The water sees the full entry speed. Bent legs absorb some
+         // of the load before it compresses the board and jolts the rider.
+         const transmitted=1-.65*this.squatDamping;
+         this.sinkRate=this.options.immersion*.01*min(1.45,this.landingSpeed*.075)*Math.sqrt(this.options.mass/referenceMass)*transmitted;
+         const load=min(3.8,1+.21*this.landingSpeed);
+         this.waterLoad=1+(load-1)*transmitted;
          this.vy=waterV;
-         this.jolt=.27*sat((this.landingSpeed-1.6)/14);
+         this.jolt=.27*sat((this.landingSpeed-1.6)/14)*transmitted;
        }
        if(this.airtime>0.23&&(sea||this.airMax>.14)){
          const perfect=sea&&landingGrade<-0.07&&this.vy<0;
@@ -960,6 +1025,18 @@ export class Ride {
        this.y=ground;
        this.dive=this.manual=false;this.airtime=this.airMax=this.air=0;this.jumpCd=max(this.jumpCd,0.18);
        this.airStroke=null;
+       // Only the squat carried through contact bypasses recovery. A
+       // fresh tap still has to wait, and an old kick cannot auto-hop.
+       this.landingCharge=this.charging;
+       const windowSec=this.options.earlyRelease*.001;
+       if(windowSec>0&&!this.charging&&stroke?.charge>0&&age<windowSec){
+         // Retain the stored bend until the final extension. Reduce both
+         // reach and impulse smoothly when little travel remains at contact.
+         const q=sat((windowSec-age)/min(windowSec,landingStroke)),remaining=q*q*(3-2*q);
+         const reach=stroke.reach*remaining;
+         const support=this.water.jumpSupport(this,reach,0);
+         if(support)this.pushJump(stroke.charge,reach,support*remaining);
+       }
      }
    }
    if(sea)this.trackWall(x,s,t,side,ds,dt);
@@ -988,31 +1065,40 @@ export class Ride {
      if(o.done||z>(sea?3.45:3.2))continue;
      const gap=abs(o.x-this.x),safe=sea?1.65:0.83;
      const hit=sea?gap<safe&&this.air<1.4&&abs(z)<3.4:surfContact(this,o,prev,ox,os,dt);
-     if(hit?.armClash){
-       // Resolve one shoulder load per encounter. A brush cannot cost
-       // a heart, cancel a squat or hide a later hit on the same rider.
-       o.armsChecked=true;
-       if(this.cool>0||hit.impulse<=0)continue;
-       const other=releaseOtherArm(this,o,hit);
-       hit.contact.otherArmLost=!!other;
-       if(other)hit.contact.otherShoulderG=other;
-       const lost=this.armContact(hit);
+     if(hit?.armClash||hit?.armBit){
+       // Only test the shoulder that was touched. Keep this rider in
+       // the sweep in case the same board reaches another body part.
+       if(hit.armBit)o.armContacts=(o.armContacts||0)|hit.armBit;
+       else o.armsChecked=true;
+       if(this.cool>0||(!hit.tear&&hit.impulse<=0))continue;
+       const peak=hit.otherArmSide?releaseOtherArm(this,o,hit):null;
+       const other=peak!==null;
+       hit.contact.otherArmLost=other;
+       if(other)hit.contact.otherShoulderG=peak;
+       const lost=hit.armSide&&this.armContact(hit,prev);
        if(!this.life){this.startFall(hit,false,o);return}
-       if(other&&!lost){this.lastImpact=hit.contact;this.emit('graze','Arm contact')}
-       o.armInjury=!!(other||lost);
+       if(!lost&&(other||hit.armBit&&!o.armInjury)){
+         this.lastImpact=hit.contact;
+         if(!other)hit.contact.glance=true;
+         this.emit('graze',other?'Arm contact':'Arm graze  ·  No damage');
+       }
+       if(other||lost)o.armInjury=true;
        continue;
      }
      if(hit?.glance){
        // Keep testing this pair until the boards clear. No invulnerability,
        // steering offset or charge reset can hide the follow-through.
        if(!o.grazed){
-         o.grazed=hit.contact;this.lastImpact=hit.contact;
+         o.grazed=hit.contact;
+         if(o.armInjury)continue;
+         this.lastImpact=hit.contact;
          this.emit('graze','Board graze  ·  No damage');
        }
        continue;
      }
      if(hit){
-       this.cancelJump();
+       // Only startFall cancels a held jump. A successful strike or
+       // shoulder injury leaves the rider in control of the release.
        o.done=true;
        if(!sea&&hit.board){
          this.strikeRider(o,ox,os,prev.npcYaw??0,dt,hit);continue;
@@ -1039,7 +1125,7 @@ export class Ride {
        this.emit('impact','Collision');
      }else if(z<(sea?-.86:-3.2)){
        o.done=true;
-       if(!o.grazed&&!o.armInjury&&gap<(sea?5.5:3.36)&&this.air<3.3){
+       if(!o.grazed&&!o.armInjury&&!o.armContacts&&gap<(sea?5.5:3.36)&&this.air<3.3){
          this.passes++;this.streak++;
          const bonus=Math.round((sea?155:110)*(1-gap/(sea?7.2:4.7))*(0.8+sp/42)*(1+min(5,this.streak-1)*0.12));
          this.points+=bonus;this.emit('pass','Close pass  +'+bonus);

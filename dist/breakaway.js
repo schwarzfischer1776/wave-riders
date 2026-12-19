@@ -156,5 +156,7 @@ export function makeBreakaway(scene){
     }else{impactFX.reset();bleeding=false}
     age=fall.age;
   }
-  return {start,update,reset};
+  return {start,update,reset,
+    get head(){return clean?.group.visible?clean.group.getObjectByName('Head'):fall.head.object}
+  };
 }

@@ -235,7 +235,7 @@ body[data-state="settings"] #content{min-height:0;overflow-y:auto;overscroll-beh
 body[data-state="settings"] #actions{display:grid;grid-template-columns:1fr 1.15fr;border-top:1px solid #aee6f13d;padding-top:18px}
 body[data-state="settings"] #actions .cta{grid-column:2;grid-row:1}
 body[data-state="settings"] #actions .plain{grid-column:1;grid-row:1}
-#panel-athlete .setting:has(input:disabled){opacity:.46}
+.setting:has(input:disabled){opacity:.46}
 #panel-athlete input:disabled{cursor:default}
 .turn-range{display:grid;grid-template-columns:1fr auto;align-items:center;margin-top:12px;gap:6px 3px;color:var(--sun);font:650 .78rem/1.35 Inter,sans-serif;font-variant-numeric:tabular-nums}
 .turn-range b{grid-column:1/-1;color:var(--cream);font-size:.87rem;font-weight:650}
@@ -316,11 +316,32 @@ body[data-state="settings"] #actions .plain{grid-column:1;grid-row:1}
  .wave-reset{align-self:center;justify-self:start}
 }
 #panel-camera{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(245px,1fr);grid-template-areas:"views reset" "frame sliders";gap:14px clamp(20px,3vw,36px);align-items:start}
-#cameraViews{grid-area:views;background:#051e34;border:1px solid #90def44a;border-radius:10px;display:flex;gap:3px;padding:3px}
-#cameraViews button{flex:1;white-space:nowrap;min-height:33px;padding:0 6px;font:750 .93rem Inter,sans-serif;color:#c5ddeb;border-radius:7px}
-#cameraViews button:hover{background:#28516b;color:white}
-#cameraViews button[aria-pressed=true]{color:#052337;background:#75e4dd}
-#reset-camera{grid-area:reset;justify-self:end;align-self:center;margin:0}
+#cameraViews,#shotSections{background:#051e34;border:1px solid #90def44a;border-radius:10px;display:flex;gap:3px;padding:3px}
+#cameraViews{grid-area:views}
+#cameraViews button,#shotSections button{flex:1;white-space:nowrap;min-height:33px;padding:0 6px;font:750 .93rem Inter,sans-serif;color:#c5ddeb;border-radius:7px}
+#cameraViews button:hover,#shotSections button:hover{background:#28516b;color:white}
+#cameraViews button[aria-pressed=true],#shotSections button[aria-pressed=true]{color:#052337;background:#75e4dd}
+#cameraTools{grid-area:reset;align-self:center;display:flex;align-items:center;justify-content:flex-end;gap:9px}
+#shotSections{flex:1}
+#shotSections button{font-size:.85rem}
+#reset-camera{margin:0;white-space:nowrap}
+#shot-player{display:flex;align-items:center;gap:10px;margin-top:10px}
+#shot-player button{font:750 .85rem Inter,sans-serif;background:#75e4dd;color:#052337;min-height:34px;padding:0 12px;border-radius:7px;gap:7px;white-space:nowrap}
+#shot-player button:hover{background:#b3fff6}
+#shot-player button:before{content:"";border-block:5px solid transparent;border-left:8px solid}
+#shot-player button.playing{background:var(--sun)}
+#shot-player button.playing:before{border:0;width:9px;height:9px;background:currentColor;border-radius:1px}
+#shot-player progress{appearance:none;min-width:0;width:0;flex:1;height:5px;border:0;border-radius:6px;overflow:hidden;background:#37566b}
+#shot-player progress::-webkit-progress-bar{background:#37566b}
+#shot-player progress::-webkit-progress-value{background:#75e4dd;border-radius:5px}
+#shot-player progress::-moz-progress-bar{background:#75e4dd}
+#shot-rate{font:600 .85rem Jet,monospace;text-align:right;min-width:4ch;color:#75e4dd}
+#cameraFrame #cameraScene.helmet{cursor:default;touch-action:pan-y}
+#content #adjust-pov .setting-note{margin-top:0}
+#content #adjust-pov:not([hidden])+#cameraNote{margin-top:18px;color:#75e4dd}
+@media(min-width:651px) and (max-width:980px){
+ #shotSections:not([hidden])+#reset-camera span{display:none}
+}
 #cameraFrame{grid-area:frame;text-align:center}
 #cameraScene{display:grid;place-items:center;overflow:hidden;border:1px solid #97cddd5c;border-radius:11px;background:#01172a;aspect-ratio:16/9;cursor:grab;touch-action:none}
 #cameraScene:active{cursor:grabbing}
@@ -341,12 +362,19 @@ body[data-state="settings"] #actions .plain{grid-column:1;grid-row:1}
  #tuningTabs button{min-width:0;flex:1;padding:0 4px}
 }
 @media(max-width:650px){
- #panel-camera{grid-template-columns:1fr;grid-template-areas:"views" "frame" "sliders" "reset";gap:12px}
- #cameraViews button{font-size:.84rem}
+ #panel-camera{grid-template-columns:minmax(0,1fr);grid-template-areas:"views" "frame" "reset" "sliders";gap:12px}
+ #cameraViews button{font-size:clamp(.73rem,3.55vw,.87rem);padding:0 3px}
+ #cameraTools:has(#shotSections[hidden]){grid-row:4}
+ #cameraTools:has(#shotSections[hidden])+#cameraFrame+#cameraSliders{grid-row:3}
+ #shot-player{gap:7px}
+ #shot-player button{font-size:.78rem;padding-inline:8px}
  #cameraScene{max-height:30vh;width:100%;aspect-ratio:16/9}
  #cameraFrame p{display:none}
- #reset-camera{justify-self:start}
+ #cameraTools{justify-content:flex-start}
  #tuningTabs svg{display:none}
+}
+@media(max-width:385px){
+ #shotSections:not([hidden])+#reset-camera span{display:none}
 }
 @media(max-width:539px){
  #tuningTabs{gap:2px}
@@ -424,6 +452,9 @@ body[data-state=review] #tools{display:none}
  background:linear-gradient(180deg,#00162cc9,transparent 28%,transparent 65%,#00162c95)}
 #reviewOrbit{position:absolute;inset:0;cursor:grab;pointer-events:auto;touch-action:none}
 #reviewOrbit:active{cursor:grabbing}
+#reviewOrbit:focus{outline:none}
+#review.clear-view{background:none}
+#review.clear-view header,#review.clear-view footer{visibility:hidden}
 #review header,#review footer,#reviewBack{position:relative}
 #review header{max-width:calc(100% - 122px);text-shadow:0 2px 6px #001a32ab,0 1px 3px #001528a8}
 #reviewName{font:400 clamp(2rem,min(4.5vw,7.3vh),4.6rem)/1.17 Anton,sans-serif;letter-spacing:.02em;margin:.1em 0;transform:skewX(-6deg)}
@@ -469,7 +500,8 @@ body[data-state=review] #tools{display:none}
  #review #reviewBack{padding:0 11px;font-size:.82rem}#reviewBack:before{margin-right:5px}
  #review footer{gap:9px}
  #reviewCameras{gap:5px}
- #review #reviewCameras button{padding:0 3px;font-size:clamp(.85rem,3.8vw,1.05rem)}
+ #review #reviewCameras button{padding:0 3px;font-size:clamp(.78rem,3.65vw,1.05rem)}
+ #review #reviewCameras [data-camera=pov]{flex:.75;min-width:40px}
  #transport{display:grid;grid-template-columns:repeat(3,auto) 1fr auto;gap:4px;padding:8px}
  #reviewTrack{grid-column:1/5;grid-row:1;margin:0 7px}
  #reviewTime{grid-column:5;grid-row:1;font-size:.78rem;margin:0;text-align:center}

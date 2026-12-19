@@ -183,7 +183,7 @@ function underside(player,npc,a,f,dt){
  return facing(npc,W,f)>.38;
 }
 
-function firstContact(player,npc,mode,dt,armsChecked=false){
+function firstContact(player,npc,mode,dt,armsChecked=false,armContacts=0,tearOnContact=false){
  let first,graze,arms;
  for(const a of player.parts){
    if(a.hidden)continue;
@@ -191,8 +191,14 @@ function firstContact(player,npc,mode,dt,armsChecked=false){
      if(b.hidden||mode==='fall'&&b.part==='board')continue;
      const armClash=mode==='body'&&a.part==='arm'&&b.part==='arm';
      if(armClash&&armsChecked)continue;
+     // Keep a separate bit for each shoulder and each surfer. Multiple
+     // strips or bones in the same pass only load that shoulder once.
+     const armBit=mode==='fall'?0:
+       a.part==='arm'&&(b.part==='board'||tearOnContact&&b.part!=='arm')?(a.side<0?1:2):
+       b.part==='arm'&&(a.part==='board'||tearOnContact&&a.part!=='arm')?(b.side<0?4:8):0;
+     if(armBit&armContacts)continue;
      if(mode==='body'&&a.part!=='board'&&b.part!=='board'&&
-       !armClash&&(a.mesh.name!=='Sun and swell jersey'||b.mesh.name!=='Sun and swell jersey'))continue;
+       !armClash&&!armBit&&(a.mesh.name!=='Sun and swell jersey'||b.mesh.name!=='Sun and swell jersey'))continue;
      const f=sweep(a,b,first?.f??1);
      if(f===undefined||first&&f>first.f)continue;
      const decks=mode==='body'&&a.part==='board'&&b.part==='board';
@@ -201,10 +207,15 @@ function firstContact(player,npc,mode,dt,armsChecked=false){
      // Never shorten the sweep for a harmless touch. A tail can reach
      // a shin later in this very step. Actual body contact wins a tie.
      if(glance&&graze&&f>=graze.f)continue;
-     if(armClash&&(first||arms&&f>=arms.f))continue;
+     if(armClash||armBit){
+       if(first)continue;
+       // A fleeting arm brush must not mask a board or body strike
+       // later in the same step, even at a low frame rate.
+       if(arms&&(tearOnContact&&armClash!==arms.armClash?armClash:f>=arms.f))continue;
+     }
      if(first&&f===first.f&&(!first.boardKick||decks))continue;
-     const hit={a,b,f,alongA,alongB,armClash,boardKick,glance,normal:normal.clone(),motion:motion.clone(),point:A.clone().addScaledVector(normal,-a.radius)};
-     if(armClash)arms=hit;
+     const hit={a,b,f,alongA,alongB,armClash,armBit,boardKick,glance,normal:normal.clone(),motion:motion.clone(),point:A.clone().addScaledVector(normal,-a.radius)};
+     if(armClash||armBit)arms=hit;
      else if(glance)graze=hit;
      else first=hit;
    }
@@ -222,7 +233,7 @@ export function surfContact(r,o,prev,ox,os,dt){
  const player=collider(0),npc=collider(o.skin||1);
  pose(player,npc,r,o,prev,ox,os,r.t-dt,false);
  pose(player,npc,r,o,{x:r.x,s:r.d,y:r.y+r.deckHeight,angle:r.boardAngle},o.x,o.s,r.t,true);
- const first=firstContact(player,npc,r.options.bodyHits?'body':'classic',dt,o.armsChecked);
+ const first=firstContact(player,npc,r.options.bodyHits?'body':'classic',dt,o.armsChecked,o.armContacts,r.options.tearOnContact);
  if(!first)return;
  const {a,b,f,point,boardKick,glance}=first,n=first.normal,v=first.motion.multiplyScalar(1/dt);
  const deck=a.part==='board',otherDeck=b.part==='board',board=deck&&(!otherDeck||boardKick);
@@ -252,7 +263,7 @@ export function surfContact(r,o,prev,ox,os,dt){
    contact.graze=record(first.graze,'board-board',first.graze.motion.length()/dt);
    contact.graze.glance=true;
  }
- if(board){
+ if(board&&!first.armBit){
    // Express contact relative to the struck surfer,
    // including waterline motion and the rotating edge's vertical speed.
    point.x-=x0+f*(x1-x0);point.z+=s0+f*(s1-s0);
@@ -294,17 +305,22 @@ export function surfContact(r,o,prev,ox,os,dt){
  const closing=max(0,-n.dot(v));
  // An extended arm yields at the elbow and shoulder before the full
  // impulse can transfer to the rider's centre of mass.
- const impulse=closing*1.12*85/(85+r.options.mass)*(armSide?.16:1);
+ const yields=armSide||first.armBit;
+ const impulse=closing*1.12*85/(85+r.options.mass)*(yields?.16:1);
  const g=impulse/(9.81*(.065+.05*abs(n.x)));
  // The first swept pair determines which board cleared the other.
  // An isolated arm still yields at the shoulder under its own load.
  const cutPart=otherDeck&&!deck&&!armSide?a.part:null;
  contact.g=g;
- if(first.armClash){
+ if(first.armClash||first.armBit){
    const y0=r.surface(ox,os,r.t-dt)+.08,y1=npc.rig.position.y+r.y+r.deckHeight;
    const p=contact.point,other=contact.other;
-   contact.armClash=true;
-   return {kind,armClash:true,armSide,otherArmSide:b.side,side:armSide,g,impulse,speed,contact,
+   const boardArm=!!first.armBit&&(deck||otherDeck),bodyArm=!!first.armBit&&!boardArm;
+   if(boardArm)contact.boardArm=true;
+   else if(bodyArm)contact.bodyArm=true;
+   else contact.armClash=true;
+   return {kind,armClash:first.armClash,boardArm,bodyArm,armBit:first.armBit,tear:!!(first.armBit&&r.options.tearOnContact),
+     armSide,otherArmSide:b.part==='arm'?b.side:0,side:armSide,g,impulse,speed,contact,
      normalX:n.x,normalS:-n.z,fraction:f,impactPoint:point,impactDir:n,rig:npc.rig,
      otherImpactPoint:V(p.x-other.x,p.y-y0-f*(y1-y0),other.s-p.s),
      vx:(o.x-ox)/dt,vy:(y1-y0)/dt,otherSpeed:(o.s-os)/dt};
