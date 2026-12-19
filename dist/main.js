@@ -1,4 +1,4 @@
-import {coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank} from './settings.js';
+import {coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank,vibrationRamp} from './settings.js';
 import {Ride} from './ride.js';
 import {createRecords} from './records.js';
 import {drawWavePreview} from './preview.js';
@@ -159,7 +159,8 @@ function settings(){
    for(const opt of sliders){
      const n=draft[opt.key],input=$('cfg-'+opt.key);
      const display=opt.step===1/3?Math.round(n*10)/10:n;
-     const value=(opt.key==='barrelSpeed'||opt.key==='hitSlow'||opt.key==='earlyRelease'||opt.key==='squatDamping'||opt.band&&opt.key.endsWith('Count'))&&n===0?'Off':display+opt.unit;
+     const off=opt.bonus||['barrelSpeed','hitSlow','earlyRelease','squatDamping'].includes(opt.key)||opt.band&&opt.key.endsWith('Count');
+     const value=off&&n===0?'Off':(opt.bonus?'+':'')+display+opt.unit;
      if(opt.choice){$('cfg-hearts-'+n).checked=true;continue}
      if(opt.toggle){input.checked=!!n;continue}
      input.value=sliderPosition(opt,n);
@@ -171,7 +172,11 @@ function settings(){
      input.style.setProperty('--level',100*(input.valueAsNumber-input.min)/(input.max-input.min)+'%');
      $('out-'+opt.key).textContent=value;
    }
-   for(const key of ['tapHeight','fullHeight','chargeTime','earlyRelease','squatDamping'])$('cfg-'+key).disabled=!draft.chargeJump;
+   for(const key of ['tapHeight','fullHeight','chargeTime','earlyRelease','squatDamping','squatTurn','squatAir'])$('cfg-'+key).disabled=!draft.chargeJump;
+   for(const key of ['vibrationStrength','vibrationOnset'])$('cfg-'+key).disabled=!draft.squatVibration||!draft.chargeJump;
+   $('vibration-note').textContent=!draft.chargeJump?'Enable Charge jump under Athlete to squat.':
+     !draft.squatVibration||!draft.vibrationStrength?'Squat vibration is off. Leg tremor works independently.':
+     'At full squat, vibration builds to the selected strength at '+(draft.vibrationOnset+vibrationRamp).toFixed(1)+' g.';
    $('cfg-hitSpeed').disabled=draft.hitSlow===0;
    $('cfg-hearts').hidden=!!draft.healthMode;
    $('contactRules').textContent=draft.bodyHits?
@@ -214,16 +219,16 @@ function settings(){
  }
  const water='<p class="setting-line"><svg aria-hidden="true"><use href="#wave"/></svg><span><strong><span id="particle-count"></span> particles</strong> simulate water pressure. <span id="pressure-note"></span></span></p>';
  const jump='<p class="setting-note">Tap <strong>'+(touch?'Jump':'Space')+'</strong> to hop. Hold to squat. For a rebound, release at touchdown or up to the selected time before it. The earliest releases give less lift.</p>';
- const air='<p class="setting-note">Press '+(touch?'Tuck':'↑ or W')+' again in midair to dive (<strong id="dive-extra"></strong>, <strong id="dive-total"></strong> total downward acceleration).</p>';
+ const air='<p class="setting-note">Squat to twist faster in the air. Press '+(touch?'Tuck':'↑ or W')+' again in midair to dive (<strong id="dive-extra"></strong>, <strong id="dive-total"></strong> total downward acceleration).</p>';
  const joints='<p class="setting-note" id="lifeRules"></p>'+
    scale(options.get('bodyHits'))+
    '<p class="setting-note" id="contactRules"></p>'+
    scale(options.get('tearOnContact'))+
    '<p class="setting-note">Lose an arm even on light contact with a board or body. Arm-to-arm brushes keep their usual rules.</p>';
- const turns='<p class="setting-note">Hold <strong>'+leanKey+'</strong> for the full steering angle. Boost adds board lean. Glide reduces speed loss when turning without '+(touch?'Tuck':'↑ or W')+'.</p>';
+ const turns='<p class="setting-note">Squat to switch edges faster. Hold <strong>'+leanKey+'</strong> for extra lean and the full steering angle. Glide reduces speed loss when turning without '+(touch?'Tuck':'↑ or W')+'.</p>';
  const courseNote='<p class="setting-note">Set Other surfers to <strong>0%</strong> to ride solo. Set Barrel speed to <strong>0%</strong> to turn off the chase.</p>';
  const spray='<p class="setting-note">Adjust nose foam, spray and first-person droplets. Change simulated particles under <strong>Terrain</strong>.</p>';
- const motion='<p class="setting-note">Camera shake adds vibration over chop. Leg tremor makes the rider’s knees shake under load.</p>';
+ const motion='<p class="setting-note"><span id="vibration-note"></span> Turn off Camera shake for a steadier view.</p>';
  const visualSwitch=(key,label,description)=>
    '<label class="motion-setting"><span>'+label+'</span><input id="cfg-'+key+'" type="checkbox" role="switch" aria-describedby="note-'+key+'"></label>'+
    '<p class="setting-note" id="note-'+key+'">'+description+'</p>';
@@ -233,10 +238,10 @@ function settings(){
    'wave-'+size)).join('');
  const sections=[
    {id:'athlete',label:'Athlete',icon:'<circle cx="12" cy="5" r="3"/><path d="M3 9l9 2 9-2M12 11v4l-5 7m5-7 5 7"/>',
-    body:group('Turning &amp; speed',['angle','waterNormal','response','shiftBoost','drift','speed','turnGlide'],turns)+
+    body:group('Turning &amp; speed',['angle','waterNormal','response','squatTurn','shiftBoost','drift','speed','turnGlide'],turns)+
       group('Jump &amp; board',['chargeJump','tapHeight','fullHeight','chargeTime','earlyRelease'],jump+scale(options.get('mass'))+scale(options.get('absorption'))+
         scale(options.get('squatDamping'))+'<p class="setting-note">Hold <strong>'+(touch?'Jump':'Space')+'</strong> to cushion bumps and landings. The deeper the squat, the more your legs absorb.</p>')+
-      group('In the air',['airAngle','airNormal','airResponse','airSteer','diveBoost'],air)+
+      group('In the air',['airAngle','airNormal','airResponse','squatAir','airSteer','diveBoost'],air)+
       group('Collisions',['healthMode','hearts'],joints+scale(options.get('shoulderLimit'))+scale(options.get('hipLimit')))},
    {id:'terrain',label:'Terrain',icon:'<path d="M2 17 10 4l5 8 3-5 5 10M2 21h20M7 9l3 2 3-2"/>',
     body:group('Course',['width','length','barrelSpeed','crowd'],courseNote)+
@@ -253,7 +258,7 @@ function settings(){
       visualSwitch('impact-camera','Impact camera','With follow off, briefly pull back in chase view.')+
       scale(options.get('jumpMeter'))+
       '<p class="setting-note">Turn off to judge your squat by the rider’s stance alone.</p>')+
-      group('Motion',['shake','tremor'],motion+
+      group('Motion',['shake','tremor','squatVibration','vibrationStrength','vibrationOnset'],motion+
       '<button class="wave-reset" type="button" id="tune-shot">Tune hit shot &amp; slow motion <span aria-hidden="true">→</span></button>')+
       group('Impact effects',[],
         visualSwitch('gore','Cartoon gore','Show blood, separated limbs and organs. Turn off for intact falls and water spray only.')+
@@ -337,7 +342,7 @@ function settings(){
    if(opt.choice){input.onchange=e=>{draft[opt.key]=Number(e.target.value)};continue}
    const hint=opt.hint||hints[opt.key];
    if(hint){input.title=hint;input.setAttribute('aria-description',hint)}
-   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked);if(opt.camera||['chargeJump','healthMode','bodyHits'].includes(opt.key))sync()};continue}
+   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked);if(opt.camera||['chargeJump','healthMode','bodyHits','squatVibration'].includes(opt.key))sync()};continue}
    input.oninput=()=>{draft[opt.key]=sliderValue(opt,input.valueAsNumber);sync()};
    if(opt.centered)input.onkeydown=e=>{
      const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
@@ -519,6 +524,8 @@ function paint(){
    $('jumpMeter').classList.toggle('squat',!ready);
    $('jumpFill').style.transform='scaleX('+r.charge+')';
    $('jumpLevel').textContent=ready&&r.charge>=1?'Release':Math.floor(r.charge*100)+'%';
+   const air=r.airtime&&r.grip<.5,bonus=air?r.squatAir:r.squatTurn;
+   $('squatBonus').textContent=bonus?(air?'Twist +':'Carve +')+Math.round(bonus)+'%':'';
  }
  const chase=!offshore&&Number.isFinite(r.breakGap)&&r.crashAge<0;
  const danger=chase&&r.closing>.14;

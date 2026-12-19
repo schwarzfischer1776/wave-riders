@@ -97,6 +97,7 @@ small{text-transform:uppercase;font-size:.44em;letter-spacing:.035em}
 #jumpLevel{float:right;color:var(--sun);font-variant-numeric:tabular-nums}
 #jumpMeter>div{clear:both;height:6px;border-radius:4px;background:#77cced55;margin-top:6px;overflow:hidden}
 #jumpFill{height:100%;background:var(--sun);transform-origin:left}
+#squatBonus:not(:empty){display:block;margin-top:6px;color:#90f4e7;text-align:center;font-size:.71rem;font-variant-numeric:tabular-nums}
 #jumpMeter.squat #jumpLevel{color:#68f2de}
 #jumpMeter.squat #jumpFill{background:#68f2de}
 #hud:has(#jumpMeter:not([hidden])) #condition{display:none}
@@ -244,6 +245,8 @@ body[data-state="settings"] #actions .plain{grid-column:1;grid-row:1}
 .turn-range strong{font-weight:750;color:#c9a7ff}
 #out-shiftBoost{color:#c9a7ff}
 #cfg-shiftBoost{--wave:#ba93ff}
+#out-squatTurn,#out-squatAir{color:#90f4e7}
+#cfg-squatTurn,#cfg-squatAir{--wave:#68e9d8}
 @media(min-width:940px){
  #panel-athlete{grid-template-columns:repeat(4,minmax(0,1fr));column-gap:24px}
  #panel-athlete .setting label,#panel-athlete .setting output,#panel-athlete .motion-setting,#panel-athlete .heart-setting{font-size:.89rem}

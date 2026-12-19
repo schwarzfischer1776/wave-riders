@@ -5,7 +5,7 @@ import {placeTraffic} from './models.js';
 import {Ragdoll} from './ragdoll.js';
 import {makeHeadTumble} from './tumble.js';
 import {RailWater} from './parcels.js';
-import {coastOptions,coastScale,carveBank} from './settings.js';
+import {coastOptions,coastScale,carveBank,vibrationRamp} from './settings.js';
 const {sin,cos,min,max,abs,exp,atan2,atan}=Math;
 const degree=Math.PI/180, gravity=9.81, referenceMass=85, criticalLoad=75;
 const pressTime=.035,kickTime=.09;
@@ -39,7 +39,7 @@ export class Ride {
    this.sink=this.sinkRate=0;
    this.landingSpeed=0;this.sinceLanding=Infinity;this.grip=1;
    this.limit=offshore?57:this.options.speed/3.6;
-   this.strain=this.tremble=this.chopLoad=0;
+   this.strain=this.tremble=this.chopLoad=this.squatLoad=0;
    this.mainSwell=offshore?storm:(x,s,t)=>shore(x/this.coast.lateral,s*this.coast.longitudinal,t,this.coast.sharpness,this.coast.frequency,this.coast.height,this.coast.rate,this.coast.bands)*this.coast.height;
    this.surface=this.wave=offshore?storm:(x,s,t)=>this.mainSwell(x,s,t)+this.coast.roughness*chop(x,s,t);
    this.strikes=[];this.lostArms=0;this.armLosses=[];this.armWounds=[null,null];this.impactG=0;this.brush=false;this.fall=null;
@@ -104,6 +104,7 @@ export class Ride {
    if(!beforeLaunch||options?.healthMode==null)this.options.healthMode=last.healthMode;
    if(beforeLaunch)this.life=this.options.healthMode?1:this.options.hearts;
    if(!this.options.tremor)this.tremble=0;
+   if(!this.options.squatVibration||!this.options.vibrationStrength)this.squatLoad=0;
    if(!this.options.roughness)this.chopLoad=0;
    if(this.coast.height<.2)this.closing=this.tube=this.inTube=0;
    if(last.particles!==this.options.particles)this.water.resize(this.options.particles);
@@ -221,7 +222,7 @@ export class Ride {
    if(!this.over&&this.crashAge<0)this.charging=true;
  }
  cancelJump(){
-   this.charging=this.landingCharge=false;this.charge=0;
+   this.charging=this.landingCharge=false;this.charge=this.squatLoad=0;
    // Cancel any unspent push, keeping the visible pose for the ragdoll.
    if(this.airStroke)this.airStroke.charge=0;
  }
@@ -230,9 +231,10 @@ export class Ride {
  get jumpReach(){return .045+.20*this.jumpFlex}
  // Only the active jump squat adds travel. An accelerator tuck, passive
  // knee flex or the animation after release doesn't store a second push.
- get squatDamping(){
-   return this.charging&&this.options.chargeJump&&!this.offshore?this.jumpFlex*this.options.squatDamping*.01:0;
- }
+ get activeSquat(){return this.charging&&this.options.chargeJump&&!this.offshore?this.jumpFlex:0}
+ get squatDamping(){return this.activeSquat*this.options.squatDamping*.01}
+ get squatTurn(){return this.activeSquat*this.options.squatTurn}
+ get squatAir(){return this.activeSquat*this.options.squatAir}
  jumpSupport(){
    if(!this.charging||this.offshore||!this.options.chargeJump||this.over||this.crashAge>=0||
      (this.jumpCd>0&&!this.landingCharge)||this.emerging||this.manual)return 0;
@@ -595,7 +597,7 @@ export class Ride {
    this.crashAge=-1;this.edge=0;this.glide=0;this.water.reset();
    this.kneeFlex=this.washPressure=this.closing=0;
    this.swallowed=false;this.breakGap=Infinity;
-   this.strain=this.tremble=this.chopLoad=0;
+   this.strain=this.tremble=this.chopLoad=this.squatLoad=0;
    if(!this.brush)this.lostArms=0;
    this.armWounds=[null,null];
    this.x=clamp(this.x,this.coast.left+1,this.center()+this.coast.lateral*2.7);
@@ -613,9 +615,11 @@ export class Ride {
  }
  // Positive bank puts the right rail down. Weight transfer has inertia,
  // including on a reversal, when the surfer must first unload the old rail.
- rollBoard(dt,target){
+ rollBoard(dt,target,boost=0){
    const response=this.options.response*.01;
-   const stiffness=(10+5.8*response)*(target*this.bank<=0?1.38:1);
+   // Quicker weight transfer leaves the target bank and the force
+   // exchanged with the water at any given bank unchanged.
+   const stiffness=(10+5.8*response)*(target*this.bank<=0?1.38:1)*(1+boost*.01);
    this.bankRate+=(stiffness*stiffness*(target-this.bank)-2*stiffness*this.bankRate)*dt;
    this.bank+=this.bankRate*dt;
    this.steer=clamp(this.bank/.65,-1,1);
@@ -723,7 +727,8 @@ export class Ride {
    // Cancel outward rotation at the new stop. The spring brings an
    // already twisted board back smoothly without snapping the pose.
    if(abs(this.airYaw)>=stop&&this.airYaw*this.yawRate>0)this.yawRate=0;
-   const spring=18*(1-dry)+9.4*this.options.airResponse*.01*dry;
+   const twist=drive?1+this.squatAir*.01:1;
+   const spring=18*(1-dry)+9.4*this.options.airResponse*.01*dry*twist;
    // Exact damped spring step, including fast reversals at 300% response.
    const delta=this.airYaw-target,rate=this.yawRate+spring*delta,decay=exp(-spring*dt);
    const bound=min(limit,max(stop,abs(this.airYaw)));
@@ -788,7 +793,8 @@ export class Ride {
    const limit=excess>0?stop+max(0,excess-dt*this.grip*min(3,.55+8*excess)):stop;
    const low=this.heading<0?-limit:-stop,high=this.heading>0?limit:stop;
    const cushion=near?sat((closing-angle+.18)/.18)*sat(closing/.53):0;
-   this.rollBoard(dt,target-(target+edge*.43)*cushion);
+   // Keep passive trim and automatic wall correction at their normal rate.
+   this.rollBoard(dt,target-(target+edge*.43)*cushion,drive?this.squatTurn*(1-cushion):0);
 
    this.water.step(dt,this);
    this.sideForce=this.water.lateral;
@@ -841,6 +847,12 @@ export class Ride {
    this.strain=approach(this.strain,effort,effort>this.strain?5.3:wet?7.2:18,dt);
    const tremor=.64*sin(56*this.t+.44*sin(9*this.t))+.36*sin(77*this.t);
    this.tremble=this.options.tremor?wet*this.strain*tremor:0;
+   // A loaded squat sends a short vibration up the body. The normal
+   // force catches a landing before the slower G meter has settled.
+   const {squatVibration,vibrationStrength,vibrationOnset}=this.options;
+   const squat=squatVibration?wet*this.activeSquat*(vibrationStrength/100):0;
+   const stress=squat*sat((max(this.gLoad,this.waterLoad)-vibrationOnset)/vibrationRamp);
+   this.squatLoad=squat?approach(this.squatLoad,stress,stress>this.squatLoad?24:15,dt):0;
    const impact=this.surface===this.wave&&wet&&this.coast.roughness?
      this.coast.roughness*abs(chop(this.x,this.d,this.t)-chop(x,s,t))/dt:0;
    const absorption=(this.options.absorption??0)*.01;

@@ -64,6 +64,7 @@ Switch tabs freely while editing. **Apply settings** saves all five tabs in your
 | Max steering angle | 35° | 5–85° | Furthest you can steer on water to either side of straight ahead with Shift or Lean |
 | Without Shift (water) | 66.7% | 0–100% | Share of the maximum water steering angle available without Shift. At 0% hold Shift to steer. At 100% both ranges are equal. |
 | Steering response | 20% | 1–120% | How quickly the board rolls onto an edge and how strongly it turns under pressure |
+| Squat turn boost | +10% | Off or +1–50% | Increases how quickly you switch edges on water as you squat. The slider sets the boost at full bend. |
 | Shift boost | 100% | 0–200% | Scales the extra board lean when carving or setting the landing edge. At 0% both use the same lean. Air rotation has its own setting. |
 | Drift | 95% | 0–150% | How long sideways momentum carries you when you release or countersteer |
 | Top speed | 300 km/h | 60–540 km/h | Caps the surfer’s speed and scales acceleration toward the limit |
@@ -76,6 +77,7 @@ Switch tabs freely while editing. **Apply settings** saves all five tabs in your
 | Max air rotation | 35° | 0–90° | How far the nose can turn to either side of the flight path when you hold Shift or Lean. |
 | Without Shift (air) | 66.7% | 0–100% | Share of the maximum air rotation available without Shift. The two sliders are independent and both are called Without Lean on touchscreens. |
 | Rotation speed | 100% | 10–300% | How quickly the board rotates and changes direction in the air |
+| Squat air boost | +10% | Off or +1–50% | Speeds up the twist toward your chosen angle in flight. You can set this independently of the water boost. |
 | Air steering | 100% | 0–600% | Scales the sideways force and extra aerodynamic drag from twisting the board. At 0% you can still set up a landing |
 | Dive boost | 100% | 0–600% | Adds 0–6 g of downward acceleration while diving. The panel shows the total in m/s² |
 | Rider + board mass | 85 kg | 35–200 kg | Heavier riders sit deeper and need more force to turn. Gravity in flight stays the same. |
@@ -134,6 +136,9 @@ Choose **Tune hit shot & slow motion** to adjust the timing and try a sample hit
 | Show jump meter | On | Off or on | Show the charge and water contact while you squat. Turn it off to judge depth from the rider’s stance. |
 | Camera shake | On | Off or on | Adds a small vibration over chop and during hard carves. Turn it off to keep just the natural motion of the ride |
 | Leg tremor | On | Off or on | Makes the knees shake under sustained load while both feet stay on the deck |
+| Squat vibration | On | Off or on | Sends a small shudder through your body during a hard carve or landing while squatting. Turn Camera shake off to keep the first-person view steady while your hands and knee move. |
+| Vibration strength | 100% | 0–300% | Adjusts movement in 5% steps. At 200%, your rider moves twice as far. Steering and impact forces stay the same. |
+| Vibration starts at | 1.9 g | 0–10 g | Sets the leg load where vibration begins, in 0.1 g steps. At a full squat it reaches the selected strength 3.3 g later, or 5.2 g at the default setting. Below 1 g you can feel it on flat water. |
 | Cartoon gore | On | Off or on | Show stylized blood, limb separation and organs. Turn this off for intact falls and water spray, including when you revisit an existing clip. Damage stays the same either way. |
 | Visible particles | 100% | 0–600% | Adjusts nose foam, spray, first-person droplets and spindrift independently of water physics. |
 
@@ -175,6 +180,8 @@ Hold left or right to roll the board onto its inside edge, called the rail. The 
 In **Athlete → Turning & speed**, set **Without Shift** to choose your normal share of the steering angle. Choose 100% to restore the previous water steering range. Yellow shows the normal range and violet shows the extra range with Shift. **Shift boost** controls how deeply the board leans into the water. **Board lean** shows the target roll (27.5° normally and 37.2° with Shift by default).
 
 With **Glide in turns** on, release **Up** or **W** while steering to carry more speed across a face. Slopes, whitewater, braking, straight-line coasting and airborne steering still work as usual.
+
+Hold **Space** or **Jump** while steering to change direction faster. Halfway into a squat the default boost is +5%, rising to +10% at full bend. The jump meter shows **Carve** on water and **Twist** in flight. Tune **Squat turn boost** under **Turning & speed** and **Squat air boost** under **In the air**. Both work with or without Shift and leave your maximum angles unchanged. Set either to **Off** to try the same turn without assistance.
 
 You can catch air without pressing Jump. Approach a crest at speed and the board will leave the water as the face drops away. A fast diagonal carve across the swells gives you more lift than riding along them. Grip fades as the rails and fins leave the water. A level board clears flat water at about 20 cm. A low tail or tilted rail can stay in contact for longer.
 

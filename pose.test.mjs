@@ -39,6 +39,30 @@ for(const [steer,tuck,air,yaw] of [[0,0,0,0],[0,1,0,0],[-1,1,0,0],[1,1,0,0],
  assert.ok(last<.45&&look<.89);
 }
 
+// A loaded squat compresses the legs and carries through to the hands
+// without displacing either foot, stretching a bone or drifting on seek.
+{
+ const stance=(time,vibration)=>{
+   pose(.9,1,0,time,.8,.58,0,0,1,0,vibration);
+   for(let i=0;i<2;i++){
+     assert.deepEqual(feet[i].position,planted[i]);
+     close(parts('Shin')[i].scale.y,.446);
+     close(parts('Shorts and thigh')[i].scale.y,.446);
+     close(parts('Sleeve and upper arm')[i].scale.y,.335);
+     close(parts('Forearm')[i].scale.y,.287);
+   }
+   return [hips,head,...parts('Hand')].map(m=>m.position.clone());
+ };
+ const rest=stance(1.125,0),loaded=stance(1.125,1);
+ for(let i=0;i<rest.length;i++){
+   const delta=rest[i].distanceTo(loaded[i]);
+   assert.ok(delta>.001&&delta<.05);
+ }
+ stance(.88,1);
+ assert.deepEqual(stance(1.125,1),loaded);
+ assert.deepEqual(stance(1.125,0),rest);
+}
+
 // A dry kick tilts the entire deck. Feet and leash must follow it
 // exactly both on the outward stroke and when it settles.
 const deck=rig.getObjectByName('Sunburst shortboard'),leash=rig.getObjectByName('Leash');

@@ -1,6 +1,7 @@
 // Camera-space props. The camera's field of view can change independently of the rig.
 import * as T from './three.module.js';
 import {sharedGLSL} from './water.js';
+import {squatPulse} from './models.js';
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),up=v(0,1,0);
 const {PI,sin,cos,min,max,sqrt}=Math;
@@ -144,7 +145,8 @@ function frontKnee(parent){
   return (r,aspect,width,bend)=>{
     mesh.visible=bend>0;
     const shift=.035*r.steer+.057*(r.airYaw||0);
-    mesh.position.set((.177-shift)*aspect,-.682+.271*bend+.008*(r.tremble||0),-.545);
+    const pulse=r.squatLoad?r.squatLoad*squatPulse(r.t):0;
+    mesh.position.set((.177-shift)*aspect,-.682+.271*bend+.008*(r.tremble||0)+.006*pulse,-.545);
     mesh.rotation.z=-.42*r.bank;
     mesh.scale.set(width,.88+.12*width,1);
   };
@@ -201,6 +203,10 @@ function arm(parent,s){
     wrist.z-=(s>0?.105:.012)*bend;
     elbow.x-=s*.084*aspect*bend;
     elbow.y+=.04*bend;
+    if(r.squatLoad){
+      elbow.y+=.007*r.squatLoad*squatPulse(r.t-.037);
+      wrist.y+=.012*r.squatLoad*squatPulse(r.t-.049);
+    }
     dir.subVectors(wrist,elbow);
     fore.position.copy(elbow);fore.scale.set(width,dir.length(),width);
     fore.quaternion.setFromUnitVectors(up,dir.normalize());

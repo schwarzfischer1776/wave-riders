@@ -57,10 +57,10 @@ assert.deepEqual(coastOptions(JSON.parse(JSON.stringify(profile))),profile);
 assert.equal(profile.earlyRelease,180);
 assert.deepEqual([-20,0,63,182,356].map(earlyRelease=>coastOptions({earlyRelease}).earlyRelease),[0,0,65,180,350]);
 
-// The charging pose is independent of board motion and its recovery
-// eases out even when no jump follows the button press.
+// With squat assistance off, charging alone has no effect on a turn.
+// Recovery eases out even when no jump follows the button press.
 {
- const r=flat(),control=flat();
+ const r=flat({squatTurn:0}),control=flat();
  r.beginJump();
  for(let i=0;i<90;i++){
    const keys={right:i<30,up:i>50};

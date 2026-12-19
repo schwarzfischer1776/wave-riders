@@ -9,7 +9,7 @@ import {aimFallPOV} from './pov.js';
 
 const before=3.5,after=1.65,afterDeath=3.5;
 const fields=('x y d speed vx vy heading pitch roll steer lean crouch poseCrouch jumpFlex airKick air airYaw airtime bank bite boardAngle '+
- 'deckHeight sink glide grip foam surfaceRoll washPressure tremble strain chopLoad landingSpeed sinceLanding').split(' ');
+ 'deckHeight sink glide grip foam surfaceRoll washPressure tremble strain squatLoad chopLoad landingSpeed sinceLanding').split(' ');
 const mix=(a,b,f)=>a===b||!Number.isFinite(a)||!Number.isFinite(b)?a:a+(b-a)*f;
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 

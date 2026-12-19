@@ -6,6 +6,11 @@ const UP = V(0,1,0), PI = Math.PI;
 // Full dry stroke in the board's local frame, shared by the posed
 // rider, collision rig and waterline probes.
 export const airStrokePose={back:.32,drop:.13,pitch:.23};
+// Use ride time for both camera views so the movement also follows a
+// slow-motion replay or a scrub back to the same instant.
+export function squatPulse(t){
+  return .69*Math.sin(46*t+.42*Math.sin(8*t))+.31*Math.sin(69*t);
+}
 const finish = new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true, side:THREE.DoubleSide});
 const white = 0xfff4d8, ink = 0x102338, graphite = 0x142a43, dark = 0x081421;
 const paints = [
@@ -279,7 +284,7 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
     part.quaternion.setFromUnitVectors(UP,dir.normalize());
   }
   // Place the knee on the circle where the two fixed-length leg bones meet.
-  function pose(steer=0,crouch=0,air=0,time=0,bite=0,bank=0,airYaw=0,tremble=0,jumpFlex=0,airKick=0) {
+  function pose(steer=0,crouch=0,air=0,time=0,bite=0,bank=0,airYaw=0,tremble=0,jumpFlex=0,airKick=0,vibration=0) {
     // Kick the deck down and tailward relative to the rider. The feet
     // and leash stay fixed to the rotating deck throughout the stroke.
     if(!minor&&(airKick||deck.position.z)){
@@ -312,7 +317,13 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
       hips.position.y-=(.187+.68*sway)*squat;
       hips.position.z+=(.126-hips.position.z)*squat;
     }
-    hips.rotation.set(-.05,1.105-.098*steer+.31*twist,-.065*steer,'YXZ');
+    // Let the legs compress first. The shoulder girdle responds a
+    // fraction later. Solve the knees below with both feet still fixed.
+    const pulse=vibration&&vibration*squatPulse(time);
+    const ripple=vibration&&vibration*squatPulse(time-.021);
+    const armPulse=vibration&&vibration*squatPulse(time-.037);
+    hips.position.y+=.014*pulse;
+    hips.rotation.set(-.05,1.105-.098*steer+.31*twist,-.065*steer+.017*pulse,'YXZ');
     if(airKick&&!minor){
       hips.position.z+=.15*airKick;
       // Follow the rear ankle only as far as the leg's reach requires.
@@ -329,6 +340,7 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
       torso.quaternion.slerp(target,load);
     }
     if(twist)torso.quaternion.premultiply(target.setFromAxisAngle(UP,1.16*twist));
+    if(ripple){torso.rotateX(.019*ripple);torso.rotateZ(-.024*ripple)}
     head.position.set(0,.652,-.023).applyQuaternion(torso.quaternion).add(torso.position);
     head.rotation.set(-.106-.11*flex+.13*squat,.08-.435*steer,.075-.13*steer,'YXZ');
     if(load){
@@ -371,6 +383,7 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
         const rise=.18*s*steer+.82*balance;
         bend.lerp(s>0?reach.set(.74,-.58+rise,-.24):reach.set(-.72,-.39+rise,.70),squat);
       }
+      bend.y+=.034*armPulse;
       if(twist)bend.applyAxisAngle(UP,1.09*twist);
       bend.setLength(.335);
       joint.copy(base).add(bend);

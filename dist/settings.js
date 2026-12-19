@@ -1,4 +1,6 @@
 export const waveSizes=['small','medium','large'];
+// Extra leg load from the onset to full squat vibration, in g.
+export const vibrationRamp=3.3;
 // Board roll is distinct from the steering angle along the course.
 export function carveBank(options,lean){
  return .48+.17*lean*(options.shiftBoost/100);
@@ -17,6 +19,8 @@ export const sliders=[
  {key:'angle',label:'Max steering angle',min:5,max:85,step:1,value:35,centered:true,unit:'°'},
  {key:'waterNormal',label:'Without Shift',min:0,max:100,step:1/3,value:200/3,unit:'%'},
  {key:'response',label:'Steering response',min:1,max:120,step:1,value:20,centered:true,unit:'%'},
+ {key:'squatTurn',label:'Squat turn boost',min:0,max:50,step:1,value:10,unit:'%',bonus:true,
+  hint:'How much faster you roll onto an edge at full squat. A half squat gives half the boost. Your steering angle stays the same.'},
  {key:'shiftBoost',label:'Shift boost',min:0,max:200,step:5,value:100,unit:'%',
   hint:'Scales the extra board lean when carving. At 100% the board leans about 10° farther. Adjust the steering range separately above.'},
  {key:'drift',label:'Drift',min:0,max:150,step:1,value:95,centered:true,unit:'%'},
@@ -65,6 +69,12 @@ export const sliders=[
   hint:'At 100% the view rolls with your head. Choose 0% for a steady horizon.'},
  {key:'shake',label:'Camera shake',min:0,max:1,step:1,value:1,unit:'',toggle:true},
  {key:'tremor',label:'Leg tremor',min:0,max:1,step:1,value:1,unit:'',toggle:true},
+ {key:'squatVibration',label:'Squat vibration',min:0,max:1,step:1,value:1,unit:'',toggle:true,
+  hint:'During a loaded squat, vibration travels from your hips to your shoulders and hands. Camera shake also lets you feel it in first person.'},
+ {key:'vibrationStrength',label:'Vibration strength',min:0,max:300,step:5,value:100,unit:'%',
+  hint:'How far your body and hands move during a loaded squat. At 200% the movement doubles.'},
+ {key:'vibrationOnset',label:'Vibration starts at',min:0,max:10,step:.1,value:1.9,unit:' g',
+  hint:'Leg load above which a squat starts to vibrate. Below 1 g, even a squat on flat water can vibrate.'},
  {key:'jumpMeter',label:'Show jump meter',min:0,max:1,step:1,value:1,unit:'',toggle:true,
   hint:'Show jump charge while squatting. You can also judge the charge by the bend in your knees.'},
  {key:'crowd',label:'Other surfers',min:0,max:200,step:5,value:100,unit:'%'},
@@ -82,6 +92,8 @@ export const sliders=[
  // Thirds of a percent preserve the original two-thirds limit exactly.
  {key:'airNormal',label:'Without Shift',min:0,max:100,step:1/3,value:200/3,unit:'%'},
  {key:'airResponse',label:'Rotation speed',min:10,max:300,step:5,value:100,unit:'%'},
+ {key:'squatAir',label:'Squat air boost',min:0,max:50,step:1,value:10,unit:'%',bonus:true,
+  hint:'How much faster you twist the board in the air at full squat. Your maximum rotation stays the same.'},
  {key:'airSteer',label:'Air steering',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'diveBoost',label:'Dive boost',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'shoulderLimit',label:'Shoulder limit',min:5,max:200,step:1,value:56,unit:' g'},

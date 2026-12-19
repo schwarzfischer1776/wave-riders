@@ -493,7 +493,11 @@ export class World{
    // The deck rolls into the working rail while the fins follow the moving water.
    const yaw=sea?-atan(r.vx/max(9,r.speed))*.9:-r.boardAngle;
    hero.rotation.set(r.pitch+(sea?.032:0),yaw,r.roll,'YXZ');
-   hero.userData.pose(r.steer,r.poseCrouch??min(1,r.crouch+1.6*r.sink),sea?sat(r.air*.5):glide,r.t,r.bite,r.bank,r.airYaw,r.tremble,r.jumpFlex,r.airKick);
+   // A visual offset only. Never feed vibration into the swept contacts.
+   // In POV the eye follows the head, so attenuate the movement there
+   // and keep the eye completely steady when camera shake is off.
+   const vibration=sea||crashing?0:(r.squatLoad||0)*(fp ? .4*r.options.shake : 1);
+   hero.userData.pose(r.steer,r.poseCrouch??min(1,r.crouch+1.6*r.sink),sea?sat(r.air*.5):glide,r.t,r.bite,r.bank,r.airYaw,r.tremble,r.jumpFlex,r.airKick,vibration);
    if(crashing&&!review){
      if(this.breakId!==r.crashCount){
        this.breakId=r.crashCount;
