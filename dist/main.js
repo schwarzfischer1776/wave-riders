@@ -1,16 +1,52 @@
-import {coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes} from './settings.js';
+import {coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank} from './settings.js';
 import {Ride} from './ride.js';
+import {createRecords} from './records.js';
 import {drawWavePreview} from './preview.js';
+import {cameraPanel,bindCamera} from './camera-preview.js';
 import {SurfSound} from './sound.js';
 import {World} from './render.js';
+import {ReplayBuffer} from './replay.js';
+import {replayControls} from './review.js';
+import {advanceShot} from './follow.js';
 
 const $=id=>document.getElementById(id);
 const audio=new SurfSound(),panel=$('panel'),hud=$('hud'),menu=$('menu'),touch=matchMedia('(any-pointer:coarse)').matches;
 const load=(key)=>{try{return localStorage.getItem('wr.'+key)}catch{return null}};
 const save=(key,value)=>{try{localStorage.setItem('wr.'+key,value)}catch{}};
-let state='menu',offshore=location.hash==='#high-seas',fp=false,muted=load('muted')==='1';
+let state='menu',offshore=location.hash==='#high-seas',fp=false,muted=load('muted')==='1',recordWarning=false;
 let world,r,frame=0,last=0,toastUntil=0,noticeTimer,fromHelp='menu',oldBest=0;
 let coast=coastOptions(),settingsOrigin='menu';
+let replayEnabled=load('replay')!=='0',impactCamera=load('impactCamera')!=='0',goreEnabled=load('gore')!=='0';
+let followRider=load('followRider')!=='0';
+const tape=new ReplayBuffer(),review=replayControls(endReview);
+function setReplayEnabled(enabled){
+ if(!enabled||!replayEnabled){tape.clear();tape.last=r?.lastImpact}
+ if(enabled&&!replayEnabled&&r&&!waiting&&!r.over)tape.capture(r);
+ replayEnabled=enabled;save('replay',+enabled);
+}
+function setImpactCamera(enabled){
+ impactCamera=enabled;save('impactCamera',+enabled);
+ if(world)world.impactCamera=enabled;
+}
+function setFollowRider(enabled){
+ followRider=enabled;save('followRider',+enabled);
+ if(world)world.followRider=enabled;
+}
+function setGoreEnabled(enabled){
+ goreEnabled=enabled;save('gore',+enabled);
+ if(r)r.goreEnabled=enabled;
+}
+function watch(){
+ if(!replayEnabled||!tape.clip)return;
+ const over=state==='over';
+ switchState('review');hud.hidden=true;
+ review.open({...tape.clip,goreEnabled:goreEnabled&&tape.clip.goreEnabled},world,over?'Results':'Pause',coast);
+}
+function endReview(){
+ world.draw(r,0,fp);
+ if(r.over){if(offshore)seaResults();else showResults()}
+ else pause();
+}
 try{
  const saved=load('coast.v3'),old=JSON.parse(saved||load('coast.v2'));
  // Carry over custom profiles. If only water was edited, adopt the new handling.
@@ -20,7 +56,7 @@ try{
  coast=coastOptions(old);
 }catch{}
 const held=new Set(),pointers=new Map(),keys={};
-const course=()=>offshore?'High Seas':'Coast',best=()=>Number(load('best.'+course()))||0;
+const records=createRecords(),course=()=>offshore?'High Seas':'Coast',best=()=>records.best(course());
 const num=x=>Math.round(x).toLocaleString('en-US');
 const icon=(id,name)=>$(id).querySelector('use').setAttribute('href','#'+name);
 function notify(message){
@@ -46,6 +82,7 @@ async function full(){
 document.addEventListener('fullscreenchange',()=>icon('fullscreen',document.fullscreenElement?'exitfull':'full'));
 if(!document.fullscreenEnabled)$('fullscreen').hidden=true;
 function resetKeys(){
+ r?.cancelJump();$('jumpMeter').hidden=true;
  held.clear();pointers.clear();
  for(const k in keys)keys[k]=false;
  for(const el of document.querySelectorAll('#touch button'))el.classList.remove('active');
@@ -83,23 +120,46 @@ function settings(){
    '<div class="setting"><label for="cfg-'+opt.key+'">'+opt.label+'</label><output id="out-'+opt.key+'" for="cfg-'+opt.key+'"></output>'+
    '<input type="range" min="'+(opt.centered?0:opt.min)+'" max="'+(opt.centered?200:opt.max)+'" step="'+opt.step+'" id="cfg-'+opt.key+'"></div>';
  const options=new Map(sliders.map(opt=>[opt.key,opt]));
+ const leanKey=touch?'Lean':'Shift';
+ if(touch){
+   options.set('waterNormal',{...options.get('waterNormal'),label:'Without Lean'});
+   options.set('airNormal',{...options.get('airNormal'),label:'Without Lean'});
+   options.set('shiftBoost',{...options.get('shiftBoost'),label:'Lean boost'});
+ }
  const bands=waveSizes.map(size=>({
    size,label:size[0].toUpperCase()+size.slice(1)+' waves',
    controls:sliders.filter(opt=>opt.band===size)
  }));
  function group(name,keys,note='',style=''){
-   return '<fieldset class="'+style+'"><legend>'+name+'</legend>'+keys.map(key=>options.get(key)).filter(Boolean).map(scale).join('')+note+'</fieldset>';
+   const ranges={waterNormal:['water-range','Water steering'],shiftBoost:['bank-range','Board lean'],airNormal:['air-range','Air rotation']};
+   const controls=keys.map(key=>scale(options.get(key))+(ranges[key]?rangeBar(...ranges[key]):''));
+   return '<fieldset class="'+style+'"><legend>'+name+'</legend>'+controls.join('')+note+'</fieldset>';
+ }
+ function rangeBar(id,title){
+   return '<div class="turn-range" id="'+id+'"><b>'+title+'</b><div aria-hidden="true"></div>'+
+     '<span></span><strong></strong></div>';
+ }
+ function showRange(id,base,max){
+   const bar=$(id),degrees=n=>Math.round(n*10)/10+'°';
+   bar.style.setProperty('--base',max?100*base/max+'%':'0%');
+   bar.classList.toggle('empty',max===0);
+   bar.querySelector('span').textContent=degrees(base)+' normal';
+   bar.querySelector('strong').textContent=degrees(max)+' with '+leanKey;
  }
  function sync(){
    const count=num(simulationCount(draft.particles));
    const extra=draft.diveBoost/100,total=(9.81*(1+extra)).toFixed(2);
    $('dive-extra').textContent='+'+extra+' g';
    $('dive-total').textContent=total+' m/s²';
+   showRange('water-range',draft.angle*draft.waterNormal/100,draft.angle);
+   showRange('air-range',draft.airAngle*draft.airNormal/100,draft.airAngle);
+   showRange('bank-range',carveBank(draft,0)*180/Math.PI,carveBank(draft,1)*180/Math.PI);
    $('particle-count').textContent=count;
-   $('pressure-note').textContent=draft.pushback===0?'At 0% pushback the rails lose their steering force.':'Visible particles only change the spray.';
+   $('pressure-note').textContent=draft.pushback===0?'At 0% pushback the rails lose their steering force.':'Higher counts need more processing power.';
    for(const opt of sliders){
      const n=draft[opt.key],input=$('cfg-'+opt.key);
-     const value=(opt.key==='barrelSpeed'||opt.band&&opt.key.endsWith('Count'))&&n===0?'Off':n+opt.unit;
+     const display=opt.step===1/3?Math.round(n*10)/10:n;
+     const value=(opt.key==='barrelSpeed'||opt.key==='hitSlow'||opt.band&&opt.key.endsWith('Count'))&&n===0?'Off':display+opt.unit;
      if(opt.choice){$('cfg-hearts-'+n).checked=true;continue}
      if(opt.toggle){input.checked=!!n;continue}
      input.value=sliderPosition(opt,n);
@@ -111,42 +171,106 @@ function settings(){
      input.style.setProperty('--level',100*(input.valueAsNumber-input.min)/(input.max-input.min)+'%');
      $('out-'+opt.key).textContent=value;
    }
-   drawWavePreview($('wavePreview'),draft);
+   for(const key of ['tapHeight','fullHeight','chargeTime'])$('cfg-'+key).disabled=!draft.chargeJump;
+   $('cfg-hearts').hidden=!!draft.healthMode;
+   $('contactRules').textContent=draft.bodyHits?
+     'Board taps are safe. Land on their board to kick it away. Hard arm contact can injure a shoulder while you keep riding.':
+     'Classic collisions. Even a board tap or a limb collision can knock you off.';
+   $('lifeRules').textContent=(draft.healthMode?
+     'Harder hits cost more health. At 0% the run ends.':
+     'Each fall costs one heart.')+' Deep cuts are fatal, as are body hits of 75 g or more.'+
+     (r&&!waiting?' Mode changes apply next ride.':'');
+   if(!$('panel-mix').hidden)drawWavePreview($('wavePreview'),draft);
+   previewCamera();
  }
  function apply(){
+   const cameraOnly=sliders.every(opt=>opt.camera||coast[opt.key]===draft[opt.key]);
    coast=coastOptions(draft);save('coast.v3',JSON.stringify(coast));
+   setReplayEnabled($('cfg-replay').checked);
+   setFollowRider($('cfg-follow-rider').checked);
+   setImpactCamera($('cfg-impact-camera').checked);
+   setGoreEnabled($('cfg-gore').checked);
    if(afterRun){dismiss();return}
    if(r){
      if(r.crashAge>=0){r.pendingSettings=coast;resume();return}
-     r.applySettings(coast);
-     if(r.crashAge<0)world.prev=null;
+     if(cameraOnly){
+       // Editing the lens should not reset a turn near the course edge,
+       // water contact, or a mid-air spin. Keep recorded frames immutable.
+       const next={...r.options};
+       for(const {key,camera} of sliders)if(camera)next[key]=coast[key];
+       r.options=next;
+     }else{
+       r.applySettings(coast);
+       world.prev=null;
+     }
      world.draw(r,0,fp);paint();resume();
    }else home();
  }
- function defaults(){Object.assign(draft,coastOptions());sync()}
+ function defaults(){
+   Object.assign(draft,coastOptions());
+   for(const key of ['replay','follow-rider','impact-camera','gore'])$('cfg-'+key).checked=true;
+   sync();
+ }
  const water='<p class="setting-line"><svg aria-hidden="true"><use href="#wave"/></svg><span><strong><span id="particle-count"></span> particles</strong> simulate water pressure. <span id="pressure-note"></span></span></p>';
- const air='<p class="setting-note">Hold '+(touch?'Lean':'Shift')+' for full rotation. Press '+(touch?'Tuck':'↑ or W')+' again in midair to dive (<strong id="dive-extra"></strong>, <strong id="dive-total"></strong> total downward acceleration).</p>';
- const joints='<p class="setting-note">A shoulder can give way while you keep riding. A body hit at 75 g ends the run.</p>';
+ const jump='<p class="setting-note">Tap <strong>'+(touch?'Jump':'Space')+'</strong> to hop. Hold to squat, then release to push the board down. A deeper squat reaches farther. You need water under the board for lift.</p>';
+ const air='<p class="setting-note">Press '+(touch?'Tuck':'↑ or W')+' again in midair to dive (<strong id="dive-extra"></strong>, <strong id="dive-total"></strong> total downward acceleration).</p>';
+ const joints='<p class="setting-note" id="lifeRules"></p>'+
+   scale(options.get('bodyHits'))+
+   '<p class="setting-note" id="contactRules"></p>';
+ const turns='<p class="setting-note">Hold <strong>'+leanKey+'</strong> for the full steering angle. Boost adds board lean. Glide reduces speed loss when turning without '+(touch?'Tuck':'↑ or W')+'.</p>';
+ const courseNote='<p class="setting-note">Set Other surfers to <strong>0%</strong> to ride solo. Set Barrel speed to <strong>0%</strong> to turn off the chase.</p>';
+ const spray='<p class="setting-note">Adjust spray and first-person droplets. Change simulated particles under <strong>Terrain</strong>.</p>';
+ const motion='<p class="setting-note">Camera shake adds vibration over chop. Leg tremor makes the rider’s knees shake under load.</p>';
+ const visualSwitch=(key,label,description)=>
+   '<label class="motion-setting"><span>'+label+'</span><input id="cfg-'+key+'" type="checkbox" role="switch" aria-describedby="note-'+key+'"></label>'+
+   '<p class="setting-note" id="note-'+key+'">'+description+'</p>';
  const tune='<button type="button" id="tune-waves">Tune small, medium &amp; large waves <span aria-hidden="true">→</span></button>';
  const mix=bands.map(({size,label,controls})=>group(label,controls.map(o=>o.key),
    '<button type="button" class="wave-reset" id="reset-'+size+'" aria-label="Reset this size for '+size+' waves"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6"/></svg>Reset this size</button>',
    'wave-'+size)).join('');
- modal('Coast settings','',
-   '<div class="setting-grid" id="panel-ride" role="tabpanel" aria-labelledby="tab-ride">'+group('Handling &amp; riders',['angle','response','drift','speed','mass','crowd','hearts'])+
-   group('Waves',['width','length','spacing','amplitudeM','sharpness','roughness','barrelSpeed'],tune)+
-   group('Board &amp; water',['pushback','immersion','absorption','particles','spray'],water+scale(options.get('shake'))+scale(options.get('tremor')))+
-   group('In the air',['airAngle','airResponse','airSteer','diveBoost'],air,'air-settings')+
-   group('Joint limits',['shoulderLimit','hipLimit'],joints,'joint-settings')+'</div>'+
-   '<div id="panel-mix" role="tabpanel" aria-labelledby="tab-mix" hidden>'+
-   '<svg id="wavePreview" viewBox="0 0 900 106" role="img" aria-label="Live preview of the small, medium and large waves"></svg>'+
-   '<p class="mix-note">Higher counts bring crests closer together. Angles follow the shore at 0°. The barrel and surface chop are separate.</p>'+
-   '<div class="setting-grid mix-grid">'+mix+'</div></div>',
+ const sections=[
+   {id:'athlete',label:'Athlete',icon:'<circle cx="12" cy="5" r="3"/><path d="M3 9l9 2 9-2M12 11v4l-5 7m5-7 5 7"/>',
+    body:group('Turning &amp; speed',['angle','waterNormal','response','shiftBoost','drift','speed','turnGlide'],turns)+
+      group('Jump &amp; board',['chargeJump','tapHeight','fullHeight','chargeTime'],jump+scale(options.get('mass'))+scale(options.get('absorption')))+
+      group('In the air',['airAngle','airNormal','airResponse','airSteer','diveBoost'],air)+
+      group('Collisions',['healthMode','hearts'],joints+scale(options.get('shoulderLimit'))+scale(options.get('hipLimit')))},
+   {id:'terrain',label:'Terrain',icon:'<path d="M2 17 10 4l5 8 3-5 5 10M2 21h20M7 9l3 2 3-2"/>',
+    body:group('Course',['width','length','barrelSpeed','crowd'],courseNote)+
+      group('Wave shape',['spacing','amplitudeM','sharpness','roughness'],tune)+
+      group('Board &amp; water',['pushback','immersion','particles'],water)},
+   {id:'mix',label:'Wave mix',icon:'<use href="#wave"/>',
+    body:'<svg id="wavePreview" viewBox="0 0 900 106" role="img" aria-label="Live preview of the small, medium and large waves"></svg>'+
+      '<p class="mix-note">Higher counts bring crests closer together. Angles follow the shore at 0°. The barrel and surface chop are separate.</p>'+
+      '<div class="setting-grid mix-grid">'+mix+'</div>'},
+   {id:'visuals',label:'Visuals',icon:'<path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/>',
+    body:group('Camera &amp; replay',[],
+      visualSwitch('replay','Wipeout replay','Review the latest impact on either track from Pause or results.')+
+      visualSwitch('follow-rider','Follow hit rider','Widen the view to keep both riders in sight. Overrides Impact camera.')+
+      visualSwitch('impact-camera','Impact camera','With follow off, briefly pull back in chase view.')+
+      scale(options.get('jumpMeter'))+
+      '<p class="setting-note">Turn off to judge your squat by the rider’s stance alone.</p>')+
+      group('Motion',['shake','tremor'],motion+
+      scale(options.get('hitSlow'))+
+      '<p class="setting-note">Speed returns as the camera settles. Set to 0 to keep the camera move at normal speed.</p>')+
+      group('Impact effects',[],
+        visualSwitch('gore','Cartoon gore','Show blood, separated limbs and organs. Turn off for intact falls and water spray only.')+
+        scale(options.get('spray'))+spray)},
+   {id:'camera',label:'Camera',icon:'<path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
+    body:cameraPanel(options,scale)}
+ ];
+ modal('Coast settings','',sections.map(({id,body},i)=>
+   '<div id="panel-'+id+'" role="tabpanel" aria-labelledby="tab-'+id+'"'+(id==='mix'||id==='camera'?'':' class="setting-grid"')+(i?' hidden':'')+'>'+body+'</div>').join(''),
    [[afterRun?'Save for next ride':r?'Apply & resume':'Apply settings',apply],['Reset defaults',defaults]]);
- $('kicker').innerHTML='<div id="tuningTabs" role="tablist" aria-label="Coast settings">'+
-   '<button type="button" id="tab-ride" role="tab" aria-selected="true" aria-controls="panel-ride"><svg aria-hidden="true"><use href="#tune"/></svg>Ride</button>'+
-   '<button type="button" id="tab-mix" role="tab" aria-selected="false" aria-controls="panel-mix" tabindex="-1"><svg aria-hidden="true"><use href="#wave"/></svg>Wave mix</button></div>';
+ $('kicker').innerHTML='<div id="tuningTabs" role="tablist" aria-label="Coast settings">'+sections.map(({id,label,icon},i)=>
+   '<button type="button" id="tab-'+id+'" role="tab" aria-selected="'+(i===0)+'" aria-controls="panel-'+id+'" tabindex="'+(i?-1:0)+'">'+
+   '<svg aria-hidden="true" viewBox="0 0 24 24">'+icon+'</svg>'+label+'</button>').join('')+'</div>';
+ $('cfg-replay').checked=replayEnabled;
+ $('cfg-follow-rider').checked=followRider;
+ $('cfg-impact-camera').checked=impactCamera;
+ $('cfg-gore').checked=goreEnabled;
+ const previewCamera=bindCamera(r,draft,options,sync);
  $('content').scrollTop=0;
- const tabs=[$('tab-ride'),$('tab-mix')],scroll=[0,0];
+ const tabs=sections.map(({id})=>$('tab-'+id)),scroll=tabs.map(()=>0);
  let activeTab=0;
  function selectTab(index){
    scroll[activeTab]=$('content').scrollTop;
@@ -156,22 +280,27 @@ function settings(){
      tab.tabIndex=i===index?0:-1;
      $(tab.getAttribute('aria-controls')).hidden=i!==index;
    });
+   if(sections[index].id==='mix')drawWavePreview($('wavePreview'),draft);
+   if(sections[index].id==='camera')previewCamera();
    tabs[index].focus({preventScroll:true});
    $('content').scrollTop=scroll[index];
  }
  tabs.forEach((tab,i)=>{
    tab.onclick=()=>selectTab(i);
    tab.onkeydown=e=>{
-     const next={ArrowLeft:1-i,ArrowRight:1-i,Home:0,End:1}[e.key];
+     const n=tabs.length;
+     const next={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key];
      if(next!==undefined){e.preventDefault();selectTab(next)}
    };
  });
- $('tune-waves').onclick=()=>{scroll[1]=0;selectTab(1)};
+ $('tune-waves').onclick=()=>{const i=tabs.indexOf($('tab-mix'));scroll[i]=0;selectTab(i)};
  for(const {size,controls} of bands)$('reset-'+size).onclick=()=>{
    for(const opt of controls)draft[opt.key]=opt.value;
    sync();
  };
  const hints={
+   angle:'Maximum turn on the water while holding '+leanKey+'.',
+   waterNormal:'Share of the maximum steering angle on water without '+leanKey+'. Set to 100% for the same range either way.',
    length:'Distance along the course over which the wave front bends and curls.',
    spacing:'Average distance between neighbouring crests, measured toward the shore.',
    amplitudeM:'Main swell amplitude in steps of 0.1 m. For flat water set both amplitude and roughness to zero.',
@@ -181,6 +310,7 @@ function settings(){
    pushback:'How strongly the water pushes back as you carve.',
    immersion:'How deep the board sinks under load. You launch from that depth as you leave a crest.',
    airAngle:'How far the nose can turn to either side of your flight path. Hold '+(touch?'Lean':'Shift')+' to reach the full angle.',
+   airNormal:'Share of the maximum air rotation available without '+(touch?'Lean':'Shift')+'. At 100% both ranges are equal.',
    airResponse:'How quickly the board turns toward the angle you choose in midair.',
    airSteer:'How much air resistance changes your direction. At 0% you can still rotate the board to prepare for landing.',
    diveBoost:'Extra downward acceleration during a dive. At 0% you fall normally. At 100% you add 1 g and at 600% you add 6 g.',
@@ -199,7 +329,7 @@ function settings(){
    if(opt.choice){input.onchange=e=>{draft[opt.key]=Number(e.target.value)};continue}
    const hint=opt.hint||hints[opt.key];
    if(hint){input.title=hint;input.setAttribute('aria-description',hint)}
-   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked)};continue}
+   if(opt.toggle){input.onchange=()=>{draft[opt.key]=Number(input.checked);if(['chargeJump','healthMode','bodyHits'].includes(opt.key))sync()};continue}
    input.oninput=()=>{draft[opt.key]=sliderValue(opt,input.valueAsNumber);sync()};
    if(opt.centered)input.onkeydown=e=>{
      const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
@@ -209,19 +339,24 @@ function settings(){
    };
  }
  sync();
+ tabs[0].focus({preventScroll:true});
 }
 function help(){
  fromHelp=state;switchState('help');
  const tuck=touch?'Tuck':'↑ or W';
- const brief=offshore?'Match your direction to a sloping wave to build up wall ride distance. Release the throttle near a crest to launch. Press again to land on a downslope.':'Head right for the turquoise strip. Outrun the breaking wave behind you or steer left to escape. Tap '+tuck+' before a crest to press down. Steer in the air to set your landing edge. Press '+tuck+' again in midair to dive. Release to float. The gauge shows the load you feel. A brush costs speed. You can lose an arm and ride on. A severe body hit ends the run. Hit another surfer’s body with your board first to keep riding. Board clashes can still knock you off.';
+ const collision=coast.bodyHits?'Board taps are safe. Land on their board to kick it away. Watch out for their board hitting your body or a torso-to-torso collision.':'Level boards can clash and knock you off.';
+ const brief=offshore?'Match your direction to a sloping wave to build up wall ride distance. Release the throttle near a crest to launch. Press again to land on a downslope.':'Head right for the turquoise strip. Outrun the breaking wave behind you or steer left to escape. Tap '+tuck+' before a crest to press down. Steer in the air to set your landing edge. Hold '+(touch?'Lean':'Shift')+' for full steering on water and full rotation in the air. Press '+tuck+' again in midair to dive. Release to float. The gauge shows the load you feel. If your board hits a rider first, you knock them away and lose some speed. If their board cuts your legs or torso, your run ends. '+collision;
+ const charged=!offshore&&coast.chargeJump;
+ const jump=charged?' Tap '+(touch?'Jump':'Space')+' to hop. Hold to squat, then release to push down. Just above a wave you can still get some lift if the board reaches the water.':'';
  const instructions=touch?'<p>Steer with your left thumb. Use your right thumb to lean, brake, jump or '+(offshore?'drive.':'tuck.')+' Tap the camera for a first-person view.</p>':
- [['Steer','← → / A D'],[offshore?'Deep carve':'Lean deeper','Shift + steer'],[offshore?'Drive / dive':'Tuck / accelerate','↑ / W'],['Brake','↓ / S'],['Jump','Space'],['Switch view','C'],['Pause / resume','P / Esc'],['Restart','R'],...(offshore?[]:[['Coast settings','G']]),['Sound / full screen','M / F'],['Track selection','T']].map(([a,b])=>row(a,b,true)).join('');
- modal('Controls',course(),'<p>'+brief+'</p>'+instructions,[[fromHelp==='menu'?'Got it':'Back to pause',dismiss]]);
+ [['Steer','← → / A D'],[offshore?'Deep carve':'Full steering range','Shift + steer'],[offshore?'Drive / dive':'Tuck / accelerate','↑ / W'],['Brake','↓ / S'],[charged?'Hold &amp; release to jump':'Jump','Space'],['Switch view','C'],['Pause / resume','P / Esc'],['Replay last impact','V'],['Restart','R'],['Controls','H'],...(offshore?[]:[['Coast settings','G']]),document.fullscreenEnabled?['Sound / full screen','M / F']:['Sound','M'],['Track selection','T']].map(([a,b])=>row(a,b,true)).join('');
+ modal('Controls',course(),'<p>'+brief+jump+'</p>'+instructions,[[fromHelp==='menu'?'Got it':'Back to pause',dismiss]]);
 }
 function pause(){
  if(!r)return;
  switchState('paused');
- modal('Paused',course(),row('Score',num(r.points))+row('Distance',num(r.distance)+' m'),[['Resume',resume],...(!offshore?[['Coast settings',settings]]:[]),['Restart ride',start],['Controls',help],['Select track',home]]);
+ const health=!offshore&&r.options.healthMode?row('Health',r.health+'%'):'';
+ modal('Paused',course(),row('Score',num(r.points))+row('Distance',num(r.distance)+' m')+health,[['Resume',resume],...(tape.clip?[['Replay last impact',watch]]:[]),...(!offshore?[['Coast settings',settings]]:[]),['Restart ride',start],['Controls',help],['Select track',home]]);
 }
 function resume(){
  switchState('running');audio.unlock();
@@ -234,53 +369,66 @@ function dismiss(){
 }
 function home(){
  if(r)record();
- switchState('menu');pick(offshore);r=null;document.activeElement?.blur();
+ switchState('menu');pick(offshore);r=null;tape.clear();document.activeElement?.blur();
+ if(recordWarning){
+   notify('Browser storage unavailable. Your new best lasts until you reload.');
+   recordWarning=false;
+ }
 }
 function record(){
- if(r&&Math.round(r.points)>best())save('best.'+course(),Math.round(r.points));
+ if(r&&!records.record(course(),r.points))recordWarning=true;
 }
 function showResults(){
    switchState('over');hud.hidden=true;
-   $('resultTitle').textContent=r.swallowed?'Swallowed':'Wipeout';
+   $('resultTitle').textContent=r.swallowed?'Swallowed':r.cutPart?'Board strike':'Wipeout';
    $('resultBest').hidden=Math.round(r.points)<=oldBest;
    $('resultScore').textContent=num(r.points);$('resultDistance').textContent=num(r.distance);
    $('resultSpeed').textContent=num(r.peak*3.6);
    $('resultPasses').textContent=num(r.passes);$('resultBarrels').textContent=num(r.barrels);
+   $('watch').hidden=!tape.clip;
    $('results').hidden=false;
    last=performance.now();frame=requestAnimationFrame(aftermath);
 }
 function finish(){
  record();audio.hit('over');
- if(!offshore){showResults();return}
+ if(offshore)seaResults();else showResults();
+}
+function seaResults(){
  switchState('over');
  const high=Math.round(r.points)>oldBest;
- modal('Wipeout',course()+(high?'  ·  New best':''),row('Score',num(r.points))+row('Distance',num(r.distance)+' m')+row('Top speed',num(r.peak*3.6)+' km/h')+row('Close passes',r.passes)+row(offshore?'Highest jump':'Barrels',offshore?r.bestAir.toFixed(1)+' m':r.barrels)+(offshore?row('Longest wall ride',num(r.bestWall)+' m'):''),[['Ride again',start],['Select track',home]]);
+ modal('Wipeout',course()+(high?'  ·  New best':''),row('Score',num(r.points))+row('Distance',num(r.distance)+' m')+row('Top speed',num(r.peak*3.6)+' km/h')+row('Close passes',r.passes)+row(offshore?'Highest jump':'Barrels',offshore?r.bestAir.toFixed(1)+' m':r.barrels)+(offshore?row('Longest wall ride',num(r.bestWall)+' m'):''),[['Ride again',start],...(tape.clip?[['Watch replay',watch]]:[]),['Select track',home]]);
 }
-// The score is final. Let the body, debris and the swell drift beneath
-// the results at a lower frame rate until a deliberate retry or exit.
+// The score is final. Keep the drifting body, foam and swell on the
+// same display cadence as the ride, including on high-refresh screens.
 function aftermath(now){
  if(state!=='over'||offshore||!r)return;
- const elapsed=(now-last)/1000;
- if(elapsed>=1/25){
-   const dt=Math.min(.09,elapsed);last=now;
-   r.advanceCrash(dt*.65);world.draw(r,dt,false);
+ const delta=(now-last)/1000,dt=Math.min(.09,delta);last=now;
+ if(dt>0){
+   r.advanceCrash(dt*.65*advanceShot(r,delta,followRider,impactCamera,false));
+   if(replayEnabled&&tape.clip)tape.capture(r);
+   world.draw(r,dt,false);
  }
  frame=requestAnimationFrame(aftermath);
 }
 function signal(kind,text){
  if(kind==='over')return;
- audio.hit(kind==='impact'&&!offshore&&(r.brush||r.impactG<12)?'tumble':kind);
- if(text){$('toast').textContent=text;toastUntil=r.t+1.02}
+ audio.hit(kind==='impact'&&!offshore&&!r.cutPart&&(r.brush||r.impactG<12)?'tumble':kind);
+ if(text){
+   if(kind==='impact'&&!offshore&&r.options.healthMode&&r.lastDamage)text+='  ·  −'+r.lastDamage+'%';
+   $('toast').textContent=kind==='strike'&&replayEnabled&&!touch?text+'  ·  V to replay':text;
+   toastUntil=r.t+1.02;
+ }
 }
 function start(){
- audio.unlock();cancelAnimationFrame(frame);resetKeys();
+ audio.unlock();cancelAnimationFrame(frame);resetKeys();$('notice').hidden=true;
  try{if(!world)world=new World($('world'))}catch(err){console.error(err);notify('This game needs WebGL. Enable hardware acceleration or try a WebGL browser.');return}
  if(r)record();
  oldBest=best();toastUntil=0;
  r=new Ride(offshore,signal,(Math.random()*4294967296)>>>0,coast);
+ r.goreEnabled=goreEnabled;world.impactCamera=impactCamera;world.followRider=followRider;tape.clear();
  $('forces').hidden=offshore;$('forcePeaks').hidden=true;peakUntil=0;
  waiting=!offshore;
- if(waiting)r.idle(0);
+ if(waiting)r.idle(0);else if(replayEnabled)tape.capture(r);
  switchState('running');document.activeElement?.blur();
  world.draw(r,0,fp);paint();
  if(!waiting)audio.hit('start');
@@ -289,7 +437,7 @@ function start(){
 let peakUntil=0,waiting=false;
 function launch(){
  if(!waiting||state!=='running')return;
- waiting=false;audio.unlock();audio.hit('start');
+ waiting=false;if(replayEnabled)tape.capture(r);audio.unlock();audio.hit('start');
 }
 const finite=x=>Number.isFinite(x)?x:0;
 function paintForces(){
@@ -335,7 +483,15 @@ function paint(){
  if(!offshore)paintForces();
  const flash=r.swallowed?0:r.brush?.18:Math.min(.82,.22+finite(r.impactG)*.016);
  $('hurt').style.opacity=r.crashAge>=0?Math.max(0,flash-3.1*r.crashAge):Math.max(0,(r.cool-1.6)*1.3);
- document.querySelectorAll('.lives svg').forEach((el,i)=>{
+ const hp=!offshore&&!!r.options.healthMode;
+ $('lives').hidden=hp;
+ $('health').hidden=!hp;
+ if(hp){
+   $('health').setAttribute('aria-valuenow',r.health);
+   $('health').dataset.band=r.health<=25?'critical':r.health<=50?'low':'good';
+   $('healthValue').textContent=r.health+'%';
+   $('healthFill').style.transform='scaleX('+r.health/100+')';
+ }else document.querySelectorAll('.lives svg').forEach((el,i)=>{
    const hide=!offshore&&i>=r.options.hearts;
    el.toggleAttribute('hidden',hide);el.classList.toggle('lost',!hide&&i>=r.life);
  });
@@ -344,32 +500,50 @@ function paint(){
  const line=offshore?'':r.airtime?(r.grip>.05?'Skimming':'Air'):r.linePower>.55?'Fast line':r.x<r.fastLine()?'Fast line →':'← Fast line';
  const section=offshore?(r.wallRun>=30?'Wall ride  '+Math.floor(r.wallRun)+' m':''):
    r.tube?line+'  ·  Barrel  '+r.inTube.toFixed(1)+' s':line;
- const impact=r.swallowed?'Swallowed by the wave':r.brush?'Brush':'Wipeout';
- $('condition').textContent=r.crashAge>=0?(r.life&&r.crashAge>r.crashDuration*.58?'Back on board in '+Math.max(0,r.crashDuration-r.crashAge).toFixed(1)+' s':impact):r.dive?'Dive  ·  +'+r.options.diveBoost/100+' g':r.air>(offshore?.45:.16)?r.air.toFixed(1)+' m air':r.foam>.43?(offshore?'Crosscurrent':'Whitewater'):section;
+ const impact=r.swallowed?'Swallowed by the wave':r.cutPart?
+   'Board strike  ·  '+(r.cutPart==='leg'?'Leg':r.cutPart==='waist'?'Torso':'Head'):r.brush?'Glancing wipeout':'Wipeout';
+ $('condition').textContent=r.crashAge>=0?(r.life&&r.crashAge>r.crashDuration*.58?'Back on board in '+Math.max(0,r.crashDuration-r.crashAge).toFixed(1)+' s':impact):r.dive?'Dive  ·  +'+r.options.diveBoost/100+' g':r.air>(offshore?.45:r.manual?.049:.16)?r.air.toFixed(1)+' m air':r.foam>.43?(offshore?'Crosscurrent':'Whitewater'):section;
  if(waiting)$('condition').textContent='Ready';
+ $('jumpMeter').hidden=!r.charging||!r.options.jumpMeter;
+ if(!$('jumpMeter').hidden){
+   const support=r.jumpSupport(),ready=support>0;
+   $('jumpLabel').textContent=!ready?'Squat':support<.99?'Skim':'Jump';
+   $('jumpMeter').classList.toggle('squat',!ready);
+   $('jumpFill').style.transform='scaleX('+r.charge+')';
+   $('jumpLevel').textContent=ready&&r.charge>=1?'Release':Math.floor(r.charge*100)+'%';
+ }
  const chase=!offshore&&Number.isFinite(r.breakGap)&&r.crashAge<0;
  const danger=chase&&r.closing>.14;
  const lead='Break · '+Math.ceil(Math.max(0,r.breakGap))+' m behind';
- const hint=r.crashAge>=0?'G  ·  Coast settings':chase?lead+(danger?(touch?'  ·  Tuck or steer left':'  ·  Tuck ↑ or exit ←'):''):waiting?(touch?'Tap the water or steer to start':'Steer or press ↑ to start'):
+ const remaining=hp?r.health+'% health':r.life+(r.life===1?' heart left':' hearts left');
+ const outcome=(hp&&r.lastDamage?'−'+r.lastDamage+'%  ·  ':'')+(r.life?remaining:touch?'Run over':'Run over  ·  G for settings');
+ const hint=r.crashAge>=0?outcome:chase?lead+(danger?(touch?'  ·  Tuck or steer left':'  ·  Tuck ↑ or exit ←'):''):waiting?(touch?'Tap the water or steer to start':'Steer or press ↑ to start'):
    offshore?(touch?'Drive downhill · Release at the crest':'Hold ↑ downhill · Release at the crest'):
    (touch?'Steer right for the barrel':'← → Carve  ·  ↑ Tuck  ·  Barrel to the right');
  if($('tip').textContent!==hint)$('tip').textContent=hint;
  $('tip').classList.toggle('danger',danger);
- $('tip').style.opacity=(!offshore&&!touch&&!r.life)||chase||waiting||(r.t-r.startT<3.6&&!r.crashCount)?1:0;
+ $('tip').style.opacity=r.crashAge>=0||chase||waiting||(r.t-r.startT<3.6&&!r.crashCount)?1:0;
 }
 let slow=0,fast=0;
 function loop(now){
  if(state!=='running')return;
- const delta=(now-last)/1000,dt=Math.min(.09,Math.max(.001,delta));last=now;
+ const delta=(now-last)/1000;let dt=Math.min(.09,Math.max(.001,delta));last=now;
+ // The follow shot and wide camera share one slowdown, never two.
+ dt*=advanceShot(r,Math.max(0,delta),followRider,impactCamera,fp);
  const steps=Math.ceil(dt*110);
  if(waiting)r.idle(dt);
- else for(let i=0;i<steps;i++)r.tick(dt/steps,keys);
- world.draw(r,dt,fp);paint();
- audio.update({speed:r.speed,steer:offshore?r.steer:Math.sign(r.bank)*r.bite,air:r.air,foam:Math.max(r.foam,r.closing*.7,r.washPressure),tube:r.tube,offshore,playing:true,time:r.t});
- if(r.over){finish();return}
+ else for(let i=0;i<steps;i++){
+   r.tick(dt/steps,keys);
+   if(replayEnabled)tape.capture(r);
+ }
+ // Resizing clears the WebGL canvas. Do it before drawing so a busy
+ // impact frame isn't replaced by an empty screen as quality adapts.
  if(delta>.028){slow++;fast=0}else if(delta<.019){fast++;slow=Math.max(0,slow-1)}
  if(slow>21&&world.quality>.61){world.quality=Math.max(.6,world.quality-.14);world.resize();slow=0}
  if(fast>240&&world.quality<.98){world.quality=Math.min(1,world.quality+.07);world.resize();fast=0}
+ world.draw(r,dt,fp);paint();
+ audio.update({speed:r.speed,steer:offshore?r.steer:Math.sign(r.bank)*r.bite,air:r.air,foam:Math.max(r.foam,r.closing*.7,r.washPressure),tube:r.tube,offshore,playing:true,time:r.t});
+ if(r.over){finish();return}
  frame=requestAnimationFrame(loop);
 }
 function camera(){
@@ -384,13 +558,19 @@ addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(code==='Tab')return;
+ if(state==='review'){review.key(e);return}
+ if(code==='KeyV'&&!e.repeat&&['over','running','paused'].includes(state)){watch();return}
  if(state==='settings'){
    if(code==='Escape'){e.preventDefault();dismiss()}
    else if(code==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();$('actions').firstChild.click()}
    return;
  }
  if(!e.repeat&&code==='KeyG'&&!offshore&&['menu','paused','running','over'].includes(state)){settings();return}
- if(['Space','Enter'].includes(code)&&document.activeElement.tagName==='BUTTON'&&(panel.open||state==='menu'||state==='over'))return;
+ // Enter activates a focused toolbar button. Space still jumps during a ride.
+ if(e.target.tagName==='BUTTON'&&(code==='Enter'||code==='Space'&&state!=='running')){
+   if(e.repeat)e.preventDefault();
+   return;
+ }
  if(bindings[code]||['Space','Enter','Escape'].includes(code))e.preventDefault();
  if(e.repeat)return;
  if(code==='KeyM'){toggleSound();return}if(code==='KeyF'){full();return}
@@ -404,18 +584,26 @@ addEventListener('keydown',e=>{
  }else if(state==='running'){
    if(bindings[code]){held.add(code);readKeys()}
    if((bindings[code]&&bindings[code]!=='shift')||code==='Space'||code==='Enter')launch();
-   if(code==='Space')r.jump();
+   if(code==='Space'){held.add(code);r.beginJump()}
    if(code==='KeyP'||code==='Escape')pause();
    if(code==='KeyC')camera();
    if(code==='KeyH'){pause();help()}
- }else if(code==='Escape'||(code==='KeyP'&&state==='paused'))dismiss();
+ }else if(code==='KeyH'&&state==='paused')help();
+ else if(code==='Escape'||(code==='KeyP'&&state==='paused'))dismiss();
  else if(code==='Enter'&&state==='over')start();
 });
-addEventListener('keyup',e=>{held.delete(e.code);readKeys()});
+function endJump(cancel){
+ if(state!=='running'||held.has('Space')||Array.from(pointers.values()).includes('jump'))return;
+ if(cancel)r.cancelJump();else r.releaseJump();
+}
+addEventListener('keyup',e=>{
+ if(held.delete(e.code)&&e.code==='Space')endJump(false);
+ readKeys();
+});
 panel.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
 $('close').onclick=dismiss;
 $('world').addEventListener('pointerdown',launch);
-$('retry').onclick=start;$('resultSettings').onclick=settings;$('resultTracks').onclick=home;
+$('watch').onclick=watch;$('retry').onclick=start;$('resultSettings').onclick=settings;$('resultTracks').onclick=home;
 $('coast').onclick=()=>{audio.unlock();audio.hit('click');pick(false);$('coast').blur()};
 $('high').onclick=()=>{audio.unlock();audio.hit('click');pick(true);$('high').blur()};
 $('settings').onclick=settings;$('help').onclick=help;$('start').onclick=start;$('pause').onclick=pause;$('view').onclick=camera;
@@ -425,13 +613,18 @@ for(const el of document.querySelectorAll('#touch button')){
  el.onpointerdown=e=>{
    e.preventDefault();el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,k);el.classList.add('active');
    if(k!=='shift')launch();
-   if(k==='jump')r.jump();readKeys();
+   if(k==='jump')r.beginJump();readKeys();
  };
- el.onlostpointercapture=el.onpointercancel=el.onpointerup=e=>{pointers.delete(e.pointerId);readKeys();el.classList.remove('active')};
+ el.onlostpointercapture=el.onpointercancel=el.onpointerup=e=>{
+   if(!pointers.delete(e.pointerId))return;
+   if(k==='jump')endJump(e.type!=='pointerup');
+   readKeys();
+   if(!Array.from(pointers.values()).includes(k))el.classList.remove('active');
+ };
  el.oncontextmenu=e=>e.preventDefault();
 }
-addEventListener('blur',()=>{resetKeys();if(state==='running')pause()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='running')pause()});
+addEventListener('blur',()=>{resetKeys();if(state==='running')pause();else if(state==='review')review.pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='running')pause();else if(document.hidden&&state==='review')review.pause()});
 addEventListener('pagehide',record);
-addEventListener('resize',()=>{if(world){world.resize();if(r&&(waiting||state!=='running'))world.draw(r,0,fp)}});
+addEventListener('resize',()=>{if(world){world.resize();if(state==='review')review.display();else if(r&&(waiting||state!=='running'))world.draw(r,0,fp)}});
 pick(offshore);toggleSound(false);

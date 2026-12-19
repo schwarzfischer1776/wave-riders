@@ -4,12 +4,14 @@ import {simulationCount} from './settings.js';
 // y and vy are relative to the moving surface. Positive s is down-course.
 const {sin,cos,min,max,sqrt,abs,exp}=Math;
 const beam=.62;
+const keel=[-.008,-.025,.003];
 export const parcelCount=simulationCount(100);
 export class RailWater {
  constructor(percent=100){
    this.density=1000;
    this.hull=new Float64Array(9);
    this.fins=new Float64Array(3);
+   this.stroke=new Float64Array(9);
    this.resize(percent);
  }
  resize(percent){
@@ -29,43 +31,85 @@ export class RailWater {
  // Measure the actual submerged footprint of the pitched, banked board.
  // Local u points towards the nose, v towards the right rail. Dimensions
  // follow surfboard() in models.js, including the three fins at the tail.
- measure(r,t=r.t){
+ footprint(r,t,hull,fins,strokeTime=0){
    const sx=sin(r.boardAngle),sz=cos(r.boardAngle);
-   const cp=cos(r.pitch),sp=sin(r.pitch),cr=cos(r.surfaceRoll-r.bank),sr=sin(r.surfaceRoll-r.bank);
+   const roll=fins?r.surfaceRoll-r.bank:r.roll;
+   const cp=cos(r.pitch),sp=sin(r.pitch),cr=cos(roll),sr=sin(roll);
    const wet=(u,v,h)=>{
      const across=v*cr-h*sr,up=v*sr+h*cr;
      const along=u*cp-up*sp;
      const x=r.x+along*sx+across*sz,s=r.d+along*sz-across*sx;
-     return r.surface(x,s,t)-(r.y+r.deckHeight+u*sp+up*cp);
+     const level=r.surface(x,s,t);
+     const depth=level-(r.y+r.deckHeight+u*sp+up*cp);
+     if(!strokeTime)return depth;
+     // Sample each part of the footprint where it will be at maximum
+     // extension. An outgoing crest can escape one end before the other.
+     const next=r.surface(x+r.vx*strokeTime,s+r.speed*cos(r.heading)*strokeTime,t+strokeTime);
+     return depth-max(0,r.vy*strokeTime+level-next);
    };
-   const hull=this.hull,fins=this.fins;
-   let deepest=0,rail=0;
    for(let j=0;j<3;j++){
      const u=(j-1)*.86,w=j===1?.29:.20;
-     const keel=j===1?-.025:j===0?-.008:.003;
-     hull[3*j]=wet(u,-w,keel+.032);
-     hull[3*j+1]=wet(u,0,keel);
-     hull[3*j+2]=wet(u,w,keel+.032);
-     rail=max(rail,hull[3*j],hull[3*j+2]);
-     deepest=max(deepest,hull[3*j+1]);
+     hull[3*j]=wet(u,-w,keel[j]+.032);
+     hull[3*j+1]=wet(u,0,keel[j]);
+     hull[3*j+2]=wet(u,w,keel[j]+.032);
    }
+   if(!fins)return;
    fins[0]=wet(-.88,-.11,-.18);
    fins[1]=wet(-1.05,0,-.21);
    fins[2]=wet(-.88,.11,-.18);
+ }
+ measure(r,t=r.t){
+   const {hull,fins}=this;
+   this.footprint(r,t,hull,fins);
+   const rail=max(0,hull[0],hull[2],hull[3],hull[5],hull[6],hull[8]);
    r.railDepth=rail;
    // At rest the centre fin reaches 19.2 cm below a flat surface. A
    // trailing fin or buried rail can keep skimming across a larger gap.
-   deepest=max(deepest,rail,fins[0],fins[1],fins[2]);
+   const deepest=max(hull[1],hull[4],hull[7],rail,fins[0],fins[1],fins[2]);
    return r.air<=0?1:deepest/(deepest+r.air);
+ }
+ // Integrate the water displaced by extending the legs. A fin can
+ // still steer while clear of the face, but cannot load the whole deck.
+ // Use separate scratch storage so a HUD query never affects grip.
+ jumpSupport(r,reach,strokeTime){
+   this.footprint(r,r.t,this.stroke,null,strokeTime);
+   let load=0,flat=0;
+   for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+     const area=(j===1?2:1)*(i===1?2:1);
+     const depth=reach-.018-keel[j]-(i===1?0:.032);
+     flat+=area*max(0,depth);
+     load+=area*max(0,min(reach+.007,reach+this.stroke[j*3+i]));
+   }
+   return load>=flat-1e-10?1:load/flat;
+ }
+ // Press the columns under the board down and let the existing parcel
+ // solver carry the disturbed water into the wake. A sparse patch can
+ // absorb only part of the impulse in the simulated surface layer.
+ pushOff(r,reach,impulse){
+   const sx=sin(r.boardAngle),sz=cos(r.boardAngle),wet=[];
+   let mass=0;
+   for(const p of this.particles){
+     if(!p.mass)continue;
+     const dx=p.x-r.x,ds=p.s-r.d,u=dx*sx+ds*sz,v=dx*sz-ds*sx;
+     if(abs(u)>1.04||abs(v)>.31)continue;
+     const depth=this.exposure(u,v,p.y+reach,this.stroke);
+     if(!depth)continue;
+     wet.push([p,depth]);mass+=p.mass*depth;
+   }
+   const speed=impulse/max(mass,r.options.mass*.8);
+   for(const [p,depth] of wet){
+     p.vy-=speed*depth;
+     p.energy=min(1,p.energy+.35*speed*depth);
+   }
  }
  // Interpolate the wet hull between probes and include just the wetted
  // part of the tail fins. A dry forebody cannot turn the board.
- exposure(u,v,waterY){
+ exposure(u,v,waterY,h=this.hull){
    const f=min(1,abs(u)/.86),a=min(1,abs(v)/(.29-.09*f));
-   const h=this.hull,k=v<0?-1:1,j=u<0?1:7;
+   const k=v<0?-1:1,j=u<0?1:7;
    const mid=h[4]+a*(h[4+k]-h[4]),end=h[j]+a*(h[j+k]-h[j]);
    const bottom=mid+(end-mid)*f+waterY;
-   const fin=u<-.49&&abs(v)<.185?this.fins[v<-.055?0:v>.055?2:1]+waterY:0;
+   const fin=h===this.hull&&u<-.49&&abs(v)<.185?this.fins[v<-.055?0:v>.055?2:1]+waterY:0;
    return min(1,max(0,bottom/.061,fin/.18));
  }
  step(dt,r,contact=true){

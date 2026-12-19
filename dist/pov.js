@@ -93,7 +93,7 @@ function arm(parent,s){
   const hand=h.mesh(parent,'Balancing hand');
   const dir=v(),elbow=v(),wrist=v();
   return (r,aspect,width,air)=>{
-    hand.visible=fore.visible=!(r.lostArms&(s<0?1:2));
+    hand.visible=fore.visible=r.goreEnabled===false||!(r.lostArms&(s<0?1:2));
     if(!hand.visible)return;
     const turn=r.steer*s,t=r.t+.83*s,twist=max(-.68,min(.68,r.airYaw||0));
     const lift=.021*sin(4*t)-(.09+.082*r.bite)*turn+.11*air-.019*r.crouch;
@@ -257,12 +257,13 @@ export function makePOV(camera){
       board.scale.x=max(.46,min(1.14,width));
       // The board rises under the feet and tips forward with the descent.
       const float=glide*(.059+.067*Math.tanh(r.vy/7));
-      board.position.set((.081*r.steer+.011*sin(3.2*r.t))*width,.026*r.pitch+.019*r.crouch+float,0);
+      const kick=r.airKick||0;
+      board.position.set((.081*r.steer+.011*sin(3.2*r.t))*width,.026*r.pitch+.019*r.crouch+float-.074*kick,.12*kick);
       // The camera follows momentum. Swing the nose toward the selected
       // landing edge and keep the motion legible on a narrow phone.
       const turn=(r.airYaw||0)*min(.88,.52+aspect*.49);
       const yaw=Math.abs(turn)<.45?turn:Math.sign(turn)*(.45+.53*Math.tanh((Math.abs(turn)-.45)/.53));
-      board.rotation.set(0,-yaw,r.surfaceRoll*.19-.55*r.bank,'YXZ');
+      board.rotation.set(.075*kick,-yaw,r.surfaceRoll*.19-.55*r.bank,'YXZ');
       // At a sideways landing the real tip can leave the camera frustum.
       // Frame the projected nose like a rider glancing down at the deck.
       if(turn){

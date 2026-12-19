@@ -1,4 +1,8 @@
 export const waveSizes=['small','medium','large'];
+// Board roll is distinct from the steering angle along the course.
+export function carveBank(options,lean){
+ return .48+.17*lean*(options.shiftBoost/100);
+}
 const waveControls=[
  ['Count','Wave count',0,250,5,100,'%','Relative number of crests across the same strip of ocean. Set to 0 to remove this size.'],
  ['Angle','Angle to shore',-60,60,1,9,'°','Zero follows the coastline. Positive angles bend toward the beach ahead. A negative angle reverses the slant.'],
@@ -11,10 +15,19 @@ const waveControls=[
 // All Coast controls have the same limits in storage, simulation and UI.
 export const sliders=[
  {key:'angle',label:'Max steering angle',min:5,max:85,step:1,value:35,centered:true,unit:'°'},
+ {key:'waterNormal',label:'Without Shift',min:0,max:100,step:1/3,value:200/3,unit:'%'},
  {key:'response',label:'Steering response',min:1,max:120,step:1,value:20,centered:true,unit:'%'},
+ {key:'shiftBoost',label:'Shift boost',min:0,max:200,step:5,value:100,unit:'%',
+  hint:'Scales the extra board lean when carving. At 100% the board leans about 10° farther. Adjust the steering range separately above.'},
  {key:'drift',label:'Drift',min:0,max:150,step:1,value:95,centered:true,unit:'%'},
+ {key:'turnGlide',label:'Glide in turns',min:0,max:1,step:1,value:1,unit:'',toggle:true,
+  hint:'Lose less speed while steering without accelerating or braking. Turn off for the original drag.'},
  {key:'speed',label:'Top speed',min:60,max:540,step:5,value:300,unit:' km/h'},
  {key:'hearts',label:'Starting hearts',min:1,max:3,step:2,value:1,unit:'',choice:true},
+ {key:'bodyHits',label:'Body hits only',min:0,max:1,step:1,value:1,unit:'',toggle:true,
+  hint:'Board taps are safe. Watch for a board hitting your body, a torso collision or a shoulder injury. Turn off for classic board clashes.'},
+ {key:'healthMode',label:'100% health',min:0,max:1,step:1,value:0,unit:'',toggle:true,
+  hint:'Use a health bar instead of hearts. Harder hits take more health. Choose before launch.'},
  {key:'width',label:'Course width',min:20,max:500,step:2,value:56,unit:' m'},
  {key:'length',label:'Along-course wavelength',min:40,max:200,step:5,value:105,unit:' m'},
  {key:'spacing',label:'Mean crest spacing',min:8,max:300,step:1,value:36,unit:' m'},
@@ -28,15 +41,38 @@ export const sliders=[
  {key:'spray',label:'Visible particles',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'sharpness',label:'Crest sharpness',min:0,max:200,step:5,value:100,unit:'%'},
  {key:'roughness',label:'Surface roughness',min:0,max:300,step:5,value:100,unit:'%'},
+ {key:'hitSlow',label:'Hit slow motion',min:0,max:2,step:.1,value:.8,unit:' s',
+  hint:'Maximum time in slow motion after hitting a surfer. At zero the camera can still pull back at normal speed.'},
  {key:'shake',label:'Camera shake',min:0,max:1,step:1,value:1,unit:'',toggle:true},
  {key:'tremor',label:'Leg tremor',min:0,max:1,step:1,value:1,unit:'',toggle:true},
+ {key:'jumpMeter',label:'Show jump meter',min:0,max:1,step:1,value:1,unit:'',toggle:true,
+  hint:'Show jump charge while squatting. You can also judge the charge by the bend in your knees.'},
  {key:'crowd',label:'Other surfers',min:0,max:200,step:5,value:100,unit:'%'},
+ {key:'chargeJump',label:'Charge jump',min:0,max:1,step:1,value:1,unit:'',toggle:true,
+  hint:'Hold to crouch, then release to jump. Turn off to jump immediately on press.'},
+ {key:'tapHeight',label:'Tap height',min:.05,max:.8,step:.05,value:.15,unit:' m',
+  hint:'Height of a quick tap on flat water.'},
+ {key:'fullHeight',label:'Full jump height',min:.8,max:4,step:.1,value:1.8,unit:' m',
+  hint:'Height of a fully charged jump on flat water. A rising wave can lift you higher.'},
+ {key:'chargeTime',label:'Charge time',min:.2,max:2,step:.05,value:.6,unit:' s',
+  hint:'Time to reach full power. You can keep holding until you want to jump.'},
  {key:'airAngle',label:'Max air rotation',min:0,max:90,step:1,value:35,unit:'°'},
+ // Thirds of a percent preserve the original two-thirds limit exactly.
+ {key:'airNormal',label:'Without Shift',min:0,max:100,step:1/3,value:200/3,unit:'%'},
  {key:'airResponse',label:'Rotation speed',min:10,max:300,step:5,value:100,unit:'%'},
  {key:'airSteer',label:'Air steering',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'diveBoost',label:'Dive boost',min:0,max:600,step:5,value:100,unit:'%'},
  {key:'shoulderLimit',label:'Shoulder limit',min:5,max:200,step:1,value:56,unit:' g'},
  {key:'hipLimit',label:'Hip limit',min:5,max:200,step:1,value:72,unit:' g'},
+ ...['cam','hit','replay'].flatMap(prefix=>{
+   const replay=prefix==='replay';
+   return [
+     {key:prefix+'Yaw',label:'Side angle',min:replay?-180:-90,max:replay?180:90,step:1,value:replay?77:0,unit:'°'},
+     {key:prefix+'Pitch',label:'Elevation',min:replay?-5:-15,max:replay?85:55,step:1,value:replay?16:0,unit:'°'},
+     ...(replay?[]:[{key:prefix+'Distance',label:'Distance',min:55,max:175,step:1,value:100,unit:'%'}]),
+     {key:prefix+'Zoom',label:'Zoom',min:65,max:160,step:1,value:100,unit:'%'}
+   ].map(opt=>({...opt,camera:prefix}));
+ }),
  ...waveSizes.flatMap(band=>waveControls.map(([suffix,label,min,max,step,value,unit,hint])=>
    ({key:band+suffix,label,min,max,step,value,unit,hint,band})))
 ];
@@ -46,10 +82,10 @@ export function coastOptions(raw={}){
  // the same bounds and tenth-metre steps as the slider.
  if(raw?.amplitudeM==null&&Number.isFinite(raw?.amplitude))raw={...raw,amplitudeM:raw.amplitude/50};
  const values={};
- for(const {key,min,max,step,value} of sliders){
-   const f=raw?.[key];
+ for(const {key,min,max,step,value,toggle} of sliders){
+   const f=toggle&&typeof raw?.[key]==='boolean'?Number(raw[key]):raw?.[key];
    const n=Number.isFinite(f)?Math.max(min,Math.min(max,min+step*Math.round((f-min)/step))):value;
-   values[key]=step<1?Number(n.toFixed(2)):n;
+   values[key]=step===1/3?Math.round(n*3)/3:step<1?Number(n.toFixed(2)):n;
  }
  return values;
 }

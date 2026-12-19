@@ -204,6 +204,10 @@ export class SurfSound {
         pulse(310, 97, .24, .24, 0, true);
         pulse(3100, 620, .52, .31, .035, true);
         break;
+      case 'graze':
+        pulse(310, 154, .065, .10);
+        pulse(1100, 400, .09, .09, 0, true);
+        break;
       case 'strike':
         pulse(173, 64, .16, .21);
         pulse(1850, 260, .32, .32, 0, true);

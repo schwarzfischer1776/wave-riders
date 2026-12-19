@@ -1,66 +1,13 @@
 // Visual effects follow the same joint positions used by the physics.
 import * as T from './three.module.js';
 import {makeImpact} from './impact.js';
-import {Ragdoll} from './ragdoll.js';
+import {makeOrgans} from './organs.js';
+import {markFall,seriousHit} from './stains.js';
 import {sharedGLSL} from './water.js';
-
-const {min,max,sin,cos}=Math;
-const clamp=(x,lo,hi)=>max(lo,min(hi,x));
-
-// One streaming draw for the impact fan and all subsequent water entries.
-function sprayPool(parent){
-  const n=360,pos=new Float32Array(3*n),vel=new Float32Array(3*n);
-  const life=new Float32Array(n),data=new Float32Array(2*n);
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
-  g.setAttribute('drop',new T.BufferAttribute(data,2).setUsage(T.DynamicDrawUsage));
-  const m=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,
-    vertexShader:`attribute vec2 drop;
-      varying float opacity;
-      void main(){
-        vec4 p=modelViewMatrix*vec4(position,1.);
-        gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp(drop.x/max(.7,-p.z),1.,40.);
-        opacity=drop.y;
-      }`,
-    fragmentShader:`varying float opacity;
-      void main(){
-        float q=length(gl_PointCoord*2.-1.);
-        if(q>=1.)discard;
-        gl_FragColor=vec4(.86,1.,1.,opacity*(1.-smoothstep(.35,1.,q)));
-      }`
-  });
-  const points=new T.Points(g,m);points.name='Impact spray';
-  points.frustumCulled=false;points.renderOrder=5;parent.add(points);
-  let index=0;
-  function burst(x,y,z,count,power,angle){
-    for(let i=0;i<count;i++){
-      const k=index++%n,j=k*3,theta=i*2.39996323+angle;
-      const a=sin(theta),b=cos(theta),u=.5+.5*sin(17.39*i+angle),v=.5+.5*cos(24.67*i+angle);
-      const width=.03+.26*u,spread=power*(.9+3.5*v);
-      pos[j]=x+a*width;pos[j+1]=y+.07+.1*v;pos[j+2]=z+b*width;
-      vel[j]=spread*a;vel[j+1]=power*(1.55+5.25*u);vel[j+2]=spread*b;
-      life[k]=.22+.27*v;data[2*k]=12+77*v*v;data[2*k+1]=.90;
-    }
-  }
-  function step(dt,travel){
-    for(let i=0;i<n;i++)if(life[i]>0){
-      const j=i*3;
-      life[i]-=dt;
-      pos[j]+=vel[j]*dt;pos[j+1]+=vel[j+1]*dt;pos[j+2]+=vel[j+2]*dt+travel*.17;
-      vel[j+1]-=18*dt;data[2*i+1]=clamp(life[i]*5,0,.91);
-    }
-    g.attributes.position.needsUpdate=g.attributes.drop.needsUpdate=true;
-    g.setDrawRange(0,min(index,n));
-  }
-  function clear(){index=0;life.fill(0);data.fill(0);g.setDrawRange(0,0)}
-  return {burst,step,clear};
-}
 
 // Draw the submerged portion through the near face of the wave. The
 // usual opaque pass still shows the dry portion of the rider and board.
-function underwater(){
+export function underwater(){
   return new T.ShaderMaterial({
     transparent:true,depthWrite:false,depthFunc:T.GreaterDepth,vertexColors:true,
     uniforms:{uBands:{value:new Float32Array(28)},shape:{value:new T.Vector4()},coast:{value:new T.Vector3()},clock:{value:0},travel:{value:0}},
@@ -88,28 +35,79 @@ function underwater(){
       }`
   });
 }
+export function setWaterUniforms(wet,r){
+  const u=wet.uniforms,c=r.coast;
+  u.clock.value=r.t;u.travel.value=r.d;
+  u.coast.value.set(c.lateral,c.longitudinal,c.height);
+  u.uBands.value=c.bands;
+  u.shape.value.set(c.sharpness,c.frequency,c.rate,c.roughness);
+}
+
+// Keep render-only transforms independent of the solver. Recorded falls
+// and an already airborne rider can both be shown intact after toggling
+// effects off. Only the displayed joint positions change.
+export function copyFall(fall){
+  const group=new T.Group();
+  for(const b of fall.bodies){
+    const limb=new T.Group();limb.name=b.object.name;
+    for(const m of b.members)limb.add(m.mesh.clone(false));
+    group.add(limb);
+  }
+  const joints=fall.joints.map(j=>({
+    from:group.children[fall.bodies.indexOf(j.parent)],to:group.children[fall.bodies.indexOf(j.child)],
+    a:j.anchorA,b:j.anchorB
+  }));
+  return {group,joints,origin:fall.origin,visible:fall.bodies.map(b=>b.object.visible)};
+}
+const offset=new T.Vector3();
+export function showFall(model,water,intact){
+  if(!model.wet){
+    for(const limb of model.group.children)for(const mesh of limb.children){
+      const sub=new T.Mesh(mesh.geometry,water);sub.renderOrder=1;mesh.add(sub);
+    }
+    model.wet=true;
+  }
+  model.group.children.forEach((limb,i)=>limb.visible=intact||model.visible[i]);
+  if(intact)for(const {from,to,a,b} of model.joints){
+    to.position.copy(a).applyQuaternion(from.quaternion).add(from.position)
+      .sub(offset.copy(b).applyQuaternion(to.quaternion));
+  }
+  if(intact)markFall(model.group,false);
+}
+export function fallInfo(r){
+  return {hit:r.lastImpact,npcHit:!!r.npcHit,swallowed:!!r.swallowed,brush:!!r.brush,
+    goreEnabled:r.goreEnabled!==false,severe:!!seriousHit(r),fatal:!r.life&&!r.npcHit&&!r.armOnly};
+}
+// A clean initial fall can still turn into an injury when the body hits
+// the water. Start at the first actual break, never at the earlier wave.
+export function injuryHit(info,events,time){
+  if(!info?.goreEnabled||info.hit?.boardKick||info.hit?.kind==='boat')return null;
+  if(info.severe&&info.hit)return info.hit;
+  const first=events?.[0];
+  return first&&first.time<=time?first:null;
+}
+export function organHit(r){
+  // A later failure of the waist can open a previously intact torso.
+  return r.events?.find(e=>e.part==='waist'&&e.time>r.hit.time+.015)??r.hit;
+}
 export function makeBreakaway(scene){
   const root=new T.Group();
   root.name='Breakaway';root.visible=false;scene.add(root);
-  const spray=sprayPool(root),impactFX=makeImpact(root);
-  let fall,context,wet,age=0,cuts=0,splashes=0;
+  const impactFX=makeImpact(root),organs=makeOrgans(root);
+  let fall,context,wet,clean,age=0,cuts=0,bleeding=false;
   function reset(){
-    root.visible=false;spray.clear();impactFX.reset();
-    cuts=splashes=age=0;
+    root.visible=false;impactFX.reset();organs(null,null,0);
+    if(clean){root.remove(clean.group);clean=null;fall.group.visible=true}
+    cuts=age=0;bleeding=false;
   }
-  function start(hero,r){
+  function start(r){
     reset();
-    // Player physics runs during Ride.tick. Traffic uses an independent
-    // rig so a board strike never interrupts the player's next input.
-    if(r.npcHit){
-      if(fall?.rig!==hero)fall=new Ragdoll(hero);
-      fall.start(r);
-    }else fall=r.fall;
+    fall=r.fall;
     if(fall.group.parent!==root){
       const previous=root.getObjectByName('Fallen rider');
       if(previous)root.remove(previous);
       fall.group.name='Fallen rider';root.add(fall.group);
-      if(!r.npcHit){
+      if(!r.armOnly){
         wet??=underwater();
         for(const b of fall.bodies)for(const m of b.members){
           const sub=new T.Mesh(m.mesh.geometry,wet);
@@ -117,42 +115,46 @@ export function makeBreakaway(scene){
         }
       }
     }
-    context={d:fall.origin,t:fall.startTime,surface:r.surface,impactG:r.impactG,fatal:!r.life&&!r.npcHit&&!r.armOnly};
-    if(!r.armOnly){
-      const {x,z}=fall.initial;
-      spray.burst(x,r.surface(x,fall.origin-z,context.t),z,r.brush?26:56,.46+min(.68,r.impactG*.014),fall.origin);
-    }
+    context={...fallInfo(r),d:fall.origin,t:fall.startTime,surface:r.surface,impactG:r.impactG,
+      coast:r.coast,events:fall.events,
+      wound:{x:fall.chest.position.x,y:fall.chest.position.y,s:fall.origin-fall.chest.position.z}};
+    delete fall.group.userData.injury;
     root.visible=true;
   }
   function update(r){
     if(!root.visible)return;
-    if(r.npcHit)fall.advance(r.crashAge);
     root.position.z=r.d-fall.origin;
-    if(wet){
-      const u=wet.uniforms,c=r.coast;
-      u.clock.value=r.t;u.travel.value=r.d;
-      u.coast.value.set(c.lateral,c.longitudinal,c.height);
-      u.uBands.value=c.bands;
-      u.shape.value.set(c.sharpness,c.frequency,c.rate,c.roughness);
-    }
+    if(wet)setWaterUniforms(wet,r);
+    if(!r.armOnly&&fall.goreEnabled&&r.goreEnabled===false){
+      if(!clean){clean=copyFall(fall);root.add(clean.group)}
+      clean.group.children.forEach((limb,i)=>{
+        limb.position.copy(fall.bodies[i].position);limb.quaternion.copy(fall.bodies[i].q);
+      });
+      showFall(clean,wet,true);
+      clean.group.visible=true;fall.group.visible=false;
+    }else if(clean){clean.group.visible=false;fall.group.visible=true}
     const dt=fall.age-age;
-    context.t=fall.time;
-    impactFX.step(context,dt,0);
-    while(cuts<fall.cuts.length)impactFX.detach(context,fall.cuts[cuts++]);
-    if(r.armOnly){
-      // Ignore the hidden board and torso on a continuing ride. A
-      // single small fan follows the detached arm's first water entry.
-      if(!splashes)for(const b of fall.bodies){
-        if(!b.object.visible||!b.wet)continue;
-        const {x,z}=b.position;
-        spray.burst(x,r.surface(x,fall.origin-z,fall.time),z,16,clamp(-b.velocity.y*.12,.3,.85),x);
-        splashes=1;break;
+    context.t=fall.time;context.coast=r.coast;
+    const show=context.goreEnabled&&r.goreEnabled!==false;
+    if(!r.armOnly){
+      const p=fall.chest.position;
+      context.wound.x=p.x;context.wound.y=p.y;context.wound.s=fall.origin-p.z;
+      if(show&&!bleeding){
+        const injury=injuryHit(context,context.events,context.t);
+        if(injury){
+          context.hit=injury;context.severe=true;context.impactG=injury.g??context.impactG;
+          impactFX.burst(context,fall);bleeding=true;
+        }
       }
-    }else while(splashes<fall.splashes.length){
-      const hit=fall.splashes[splashes++];
-      spray.burst(hit.x,hit.y,hit.z,hit.board?22:14,hit.power,hit.x+age*18);
+      markFall(fall.group,show&&context.severe,context.events);
+      const hit=show&&context.hit?organHit(context):null;
+      organs(context,hit,hit?context.t-hit.time:0);
     }
-    spray.step(dt,0);age=fall.age;
+    if(show){
+      while(cuts<fall.cuts.length)impactFX.detach(context,fall.cuts[cuts++],false);
+      impactFX.step(context,dt,0);
+    }else{impactFX.reset();bleeding=false}
+    age=fall.age;
   }
   return {start,update,reset};
 }

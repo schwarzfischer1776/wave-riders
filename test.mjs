@@ -1,3 +1,24 @@
+import './records.test.mjs';
+import './replay.test.mjs';
+import './secondary.test.mjs';
+import './impact.test.mjs';
+import './organs.test.mjs';
+import './pileup.test.mjs';
+import './entry.test.mjs';
+import './splash.test.mjs';
+import './watereffects.test.mjs';
+import './jump.test.mjs';
+import './waterturn.test.mjs';
+import './lives.test.mjs';
+import './health.test.mjs';
+import './pose.test.mjs';
+import './boardkick.test.mjs';
+import './bodyhits.test.mjs';
+import './npcarm.test.mjs';
+import './airkick.test.mjs';
+import './bleeding.test.mjs';
+import './replaycamera.test.mjs';
+import './camera.test.mjs';
 import assert from 'node:assert/strict';
 import {Ride} from './dist/ride.js';
 import {Ragdoll} from './dist/ragdoll.js';
@@ -10,6 +31,8 @@ const run=(ride,seconds,keys={})=>{for(let i=0;i<Math.round(seconds/step);i++)ri
 const hero=()=>new Ride(false,()=>{},112);
 const original={angle:75,response:60,drift:70,speed:160};
 assert.deepEqual(coastOptions(),{angle:35,response:20,drift:95,speed:300,hearts:1,width:56,length:105,spacing:36,amplitudeM:2.5,barrelSpeed:50,absorption:45,pushback:100,mass:85,immersion:100,particles:100,spray:100,roughness:100,shake:1,tremor:1,sharpness:100,crowd:100,airAngle:35,airResponse:100,airSteer:100,diveBoost:100,shoulderLimit:56,hipLimit:72,
+ chargeJump:1,tapHeight:.15,fullHeight:1.8,chargeTime:.6,airNormal:200/3,waterNormal:200/3,hitSlow:.8,healthMode:0,jumpMeter:1,turnGlide:1,bodyHits:1,shiftBoost:100,
+ camYaw:0,camPitch:0,camDistance:100,camZoom:100,hitYaw:0,hitPitch:0,hitDistance:100,hitZoom:100,replayYaw:77,replayPitch:16,replayZoom:100,
  ...Object.fromEntries(['small','medium','large'].flatMap(band=>
    ['Count','Angle','Width','Height','Length','Speed','Sharpness'].map(k=>[band+k,k==='Angle'?9:100]))) });
 for(const opt of sliders){
@@ -169,8 +192,8 @@ const sample=hero();sample.speed=20;sample.x=sample.coast.left;sample.y=sample.s
 assert.ok(sample.foam>.9&&sample.speed<20);
 assert.ok(lipAngle(45,0)>Math.PI && breakAt(45,0)>.95);
 assert.notEqual(shore(1,21,0),shore(1,21,3));assert.notEqual(storm(3,53,0),storm(3,53,3));
-for(const [x,expected] of [[0,'impact'],[1.9,'pass']]){
- const events=[],ride=new Ride(false,e=>events.push(e),70403,{hearts:3});
+for(const [x,expected,options] of [[0,'impact',{bodyHits:0}],[1.9,'pass']]){
+ const events=[],ride=new Ride(false,e=>events.push(e),70403,{hearts:3,...options});
  ride.traffic=[{x:x+ride.x,base:x+ride.x,s:1.55,seed:0,v:6,deflect:0}];run(ride,.35);
  assert.ok(events.includes(expected));assert.equal(ride.life,x?3:2);
 }
@@ -194,6 +217,36 @@ function patch(speed=24,options=original){
  const r=new Ride(false,()=>{},112,{...options,width:100,speed:300});
  r.traffic=[];r.next=Infinity;r.surface=()=>0;r.y=0;r.speed=speed;r.x=-42;
  return r;
+}
+// The boost changes how deeply the board leans, never the heading cap.
+for(const side of ['left','right'])for(const speed of [24,80]){
+ const carve=(shiftBoost,shift)=>run(patch(speed,{shiftBoost,waterNormal:100}),.45,{[side]:true,shift});
+ const normal=carve(100,false),off=carve(0,true),standard=carve(100,true),hard=carve(200,true);
+ assert.equal(normal.heading,off.heading);
+ assert.equal(normal.heading,carve(200,false).heading);
+ assert.ok(Math.abs(hard.bank)>Math.abs(standard.bank)&&Math.abs(standard.bank)>Math.abs(normal.bank));
+ assert.ok(Math.abs(hard.heading)>Math.abs(standard.heading)&&Math.abs(standard.heading)>Math.abs(normal.heading));
+ run(hard,.38,{[side]:true,shift:true});
+ assert.equal(Math.abs(hard.heading),35*rad);
+}
+// Glide eases the drag only when actively steering on the surface.
+// Compare the same water, inputs and approach speed with the switch off.
+for(const side of ['left','right']){
+ const coast=(turnGlide,keys,air=false)=>{
+   const r=patch(55,{turnGlide});
+   if(air)r.jump();
+   return run(r,.45,keys).speed;
+ };
+ for(const shift of [false,true]){
+   const turn={[side]:true,shift};
+   const regular=coast(0,turn),glide=coast(1,turn);
+   assert.ok(regular<glide&&glide<55);
+   assert.ok(55-glide<(55-regular)*.65);
+   for(const keys of [{shift},{...turn,up:true},{...turn,down:true},{left:true,right:true,shift}]){
+     assert.equal(coast(1,keys),coast(0,keys));
+   }
+   assert.equal(coast(1,turn,true),coast(0,turn,true));
+ }
 }
 for(const dir of [-1,1]){
  const keys={left:dir<0,right:dir>0},hard={...keys,shift:true};
@@ -339,6 +392,22 @@ assert.equal(noWind.heading,0);assert.equal(noWind.airDrag,0);
 assert.equal(wind.airYaw,noWind.airYaw);assert.ok(wind.heading>5*airNormal.heading);
 const lazy=turnInAir({airResponse:10}),quick=turnInAir({airResponse:300});
 assert.ok(lazy.airYaw<airNormal.airYaw&&quick.airYaw>wind.airYaw);
+// The unmodified range is independent of the maximum and the strength
+// of the aerodynamic force. Shift and touch Lean always get full twist.
+assert.equal(coastOptions({airNormal:-10}).airNormal,0);
+assert.equal(coastOptions({airNormal:110}).airNormal,100);
+assert.equal(coastOptions({airNormal:NaN}).airNormal,200/3);
+for(const percent of [0,25,50,200/3,100]){
+ const options={airNormal:percent,airAngle:60,airResponse:300};
+ assert.equal(coastOptions(JSON.parse(JSON.stringify(coastOptions(options)))).airNormal,percent);
+ for(const sign of [-1,1]){
+   const normal=flightTrial(85,false,sign,options),full=flightTrial(85,true,sign,options);
+   assert.ok(Math.abs(full.airYaw/rad-60*sign)<.01);
+   assert.ok(Math.abs(normal.airYaw-full.airYaw*percent/100)<1e-8);
+   if(!percent)assert.equal(normal.heading,0);
+   if(percent===100)assert.equal(normal.heading,full.heading);
+ }
+}
 const sideOn=turnInAir({angle:5,airAngle:90,airResponse:300});
 assert.ok(sideOn.airYaw>86*rad&&sideOn.airYaw<=90*rad&&sideOn.heading<=5*rad);
 const flightY=sideOn.y;
@@ -510,7 +579,8 @@ assert.ok(pressureOnCurve(.018)>pressureOnCurve(-.018));
 // Measure travel independently of the mesh. Recenter between samples so
 // even tests at 300 km/h have room to finish the turn.
 function lockTime(angle,dir,shift,response,speed,drift){
- const r=new Ride(false,()=>{},112,{angle,response,speed,drift});
+ // Compare steering response and bank at the same target angle.
+ const r=new Ride(false,()=>{},112,{angle,response,speed,drift,waterNormal:100});
  r.next=Infinity;r.traffic=[];r.surface=()=>0;r.y=0;
  let locked=0;
  for(let i=0;i<550;i++){
@@ -543,7 +613,7 @@ for(const dir of [-1,1])for(const shift of [false,true]){
  // On a crest, the rider can now take off before reaching full lock.
  r.x=-19;r.surface=()=>0;r.y=0;r.traffic=[];r.next=Infinity;
  run(r,shift?.95:1.17,keys);
- assert.equal(r.heading,dir*75*rad);
+ assert.equal(r.heading,dir*75*rad*(shift?1:r.options.waterNormal/100));
  r.applySettings({...r.options,angle:35});
  assert.equal(r.heading,dir*35*rad);assert.equal(r.boardAngle,r.heading);
  run(r,5,keys);assert.equal(r.edge,dir);
@@ -557,7 +627,8 @@ for(const dir of [-1,1])for(const shift of [false,true]){
 for(const flat of [false,true])for(const dir of [-1,1])for(const shift of [false,true]){
  const r=hero();r.next=Infinity;r.traffic=[];
  if(flat)r.surface=()=>0;
- r.x=-12;r.y=r.surface(r.x,0,0);
+ // Start where both the normal and the wider Shift line cross a crest.
+ r.x=-9;r.y=r.surface(r.x,0,0);
  let deepest=0,flight=0;
  for(let i=0;i<660&&!r.edge;i++){
    const yaw=r.boardAngle,path=r.heading;
@@ -566,7 +637,7 @@ for(const flat of [false,true])for(const dir of [-1,1])for(const shift of [false
    deepest=Math.max(deepest,dir*r.heading);
    if(r.airtime)flight++;
  }
- if(flat)assert.equal(deepest,r.maxAngle);
+ if(flat)assert.equal(deepest,r.maxAngle*(shift?1:r.options.waterNormal/100));
  else assert.ok(flight>0&&deepest>r.maxAngle*.5&&deepest<=r.maxAngle);
  assert.equal(r.edge,dir);
 }
@@ -586,6 +657,7 @@ assert.equal(seaA.speed,seaB.speed);assert.equal(seaA.d,seaB.d);assert.equal(sea
 // speed must have different outcomes, independent of the tick rate.
 function collisionTrial(hz,speed,offset,height=0,vy=0,yaw=0,options={}){
  const r=patch(speed,{hearts:3,crowd:0,airAngle:90,...options});
+ r.goreEnabled=options.goreEnabled;
  r.y=r.air=r.airMax=height;r.vy=vy;r.grip=height?0:1;r.airtime=height?.3:0;
  r.airYaw=r.boardAngle=yaw;
  r.traffic=[{x:r.x+offset,s:2,skin:3,v:6,yaw:0,deflect:0}];
@@ -593,9 +665,11 @@ function collisionTrial(hz,speed,offset,height=0,vy=0,yaw=0,options={}){
  for(let i=0;i<hz*.3&&r.crashAge<0&&!r.strikes.length&&!r.lostArms;i++)r.tick(1/hz,{});
  return r;
 }
+// Preserve the original deck-clash and arm-to-arm collision fixtures.
+const legacyContact=(hz,speed,offset,options={})=>collisionTrial(hz,speed,offset,0,0,0,{bodyHits:0,...options});
 for(const hz of [110,120,240]){
- const glance=collisionTrial(hz,48,.78),direct=collisionTrial(hz,82,0),soft=collisionTrial(hz,22,0);
- assert.ok(glance.brush&&glance.fall.cuts.length===0&&glance.life===3&&glance.impactG<10);
+ const glance=legacyContact(hz,48,.78),direct=legacyContact(hz,82,0),soft=legacyContact(hz,22,0);
+ assert.ok(glance.brush&&glance.fall.cuts.length===0&&glance.life===2&&glance.impactG<10);
  assert.ok(direct.fall&&direct.life===2&&direct.impactG>50);
  assert.ok(!soft.brush&&soft.fall&&soft.life===2);
  run(glance,1);assert.ok(glance.crashAge<0&&glance.cool>0);
@@ -603,15 +677,125 @@ for(const hz of [110,120,240]){
  for(const r of [overhead,tip]){
    assert.ok(r.strikes.length===1&&!r.traffic.length&&r.life===3&&r.crashAge<0);
    assert.ok(!r.cool&&r.speed>45);
-   const d=r.d;run(r,.55);assert.ok(!r.strikes.length&&r.d>d+10&&r.life===3);
+   const d=r.d;run(r,.55);assert.ok(r.strikes.length===1&&r.d>d+10&&r.life===3);
  }
  const clean=collisionTrial(hz,82,0,2);
  assert.ok(clean.life===3&&!clean.strikes.length&&clean.passes===1);
 }
+// Overtake a slower surfer in a straight line. The nose and tail meet
+// well before the riders line up. Use a real jump on the high approach
+// and the board's compression under load on the low approach.
+function overtake(hz,gap,sink=0,jump=false,mass=85,goreEnabled=true,options={}){
+ const r=patch(36,{mass,hearts:3,crowd:0,immersion:sink?600:100,...options});
+ r.goreEnabled=goreEnabled;
+ r.sink=sink;r.deckHeight=.018-sink;
+ r.traffic=[{x:r.x,s:gap,skin:3,v:6,yaw:0,deflect:0}];
+ r.advanceRider=(o,dt)=>{o.s+=o.v*dt};
+ if(jump)r.jump();
+ for(let i=0;i<hz*1.3&&r.crashAge<0&&!r.strikes.length;i++)r.tick(1/hz,{});
+ return r;
+}
+for(const hz of [110,120,240]){
+ const level=overtake(hz,3,0,false,85,true,{bodyHits:0});
+ assert.ok(level.life===2&&!level.cutPart&&!level.fall.cuts.length);
+ for(const [sink,part,joint] of [[.4,'leg','Leg R'],[.85,'waist','Rider']]){
+   const low=overtake(hz,3,sink);
+   assert.ok(low.life===0&&!low.brush&&low.impactG<75&&low.crashAge===0);
+   assert.equal(low.cutPart,part);
+   assert.deepEqual(low.fall.cuts.map(j=>j.child.object.name),[joint]);
+   assert.ok(!low.strikes.length&&!low.passes);
+   const distance=low.distance,points=low.points;
+   run(low,3.3);assert.ok(low.over&&low.distance===distance&&low.points===points);
+ }
+ for(const [gap,part,joint] of [[28,'waist','Rider'],[31,'leg','Leg L']]){
+   const high=overtake(hz,gap,0,true),hit=high.strikes[0];
+   assert.ok(high.vy<0&&high.airtime>0&&high.life===3&&high.crashAge<0);
+   assert.ok(hit.s-high.d>.8&&!high.traffic.length&&!high.passes);
+   assert.equal(hit.cutPart,part);
+   assert.deepEqual(hit.fall.cuts.map(j=>j.child.object.name),[joint]);
+   const speed=high.speed;
+   run(high,.1);
+   assert.ok(high.speed<speed-1&&high.life===3&&high.crashAge<0);
+   assert.ok(-hit.fall.chest.velocity.z>6);
+   run(high,.6);assert.ok(high.strikes[0]===hit&&!high.passes);
+   run(high,1.35);assert.ok(!high.strikes.length&&!high.passes);
+ }
+ // A low hit at the hips should carry the torso ahead of the trailing
+ // pelvis. The speed builds during contact instead of jumping on frame one.
+ const ride=overtake(hz,29,0,true),strike=ride.strikes[0];
+ const {fall}=strike,{chest,pelvis}=fall;
+ assert.equal(strike.cutPart,'waist');
+ const offset=chest.position.z-pelvis.position.z;
+ assert.ok(Math.abs(-chest.velocity.z-strike.speed)<.2);
+ fall.advance(.025);
+ const early=-chest.velocity.z;
+ fall.advance(.075);
+ assert.ok(early>strike.speed&&-chest.velocity.z>early+4);
+ assert.ok(pelvis.velocity.z-chest.velocity.z>4);
+ fall.advance(.15);
+ assert.ok(offset-(chest.position.z-pelvis.position.z)>.4);
+}
+// Isolate the contact pulse from drag, buoyancy and player input.
+// In the scene frame forward is -Z. Subtract the falling body's gravity.
+for(const mass of [35,85,200]){
+ const r=overtake(120,7,0,true,mass),hit=r.strikes[0],fall=hit.fall;
+ fall.surface=()=>-20;
+ const momentum=()=>['x','y','z'].map((axis,i)=>{
+   let p=mass*[r.speed*Math.sin(r.heading),r.vy,-r.speed*Math.cos(r.heading)][i];
+   for(const b of fall.bodies)if(!b.board)p+=b.mass*b.velocity[axis];
+   return p+(i===1?fall.kg*9.81*fall.age:0);
+ });
+ const before=momentum();
+ for(let i=0;i<12;i++){
+   r.t+=1/120;r.advanceDebris();
+   momentum().forEach((value,k)=>assert.ok(Math.abs(value-before[k])<1e-7));
+ }
+ assert.ok(fall.delivered()>0&&fall.delivered()===hit.impactImpulse);
+ assert.ok(-fall.chest.velocity.z>hit.speed&&r.speed<35);
+}
+// The optional separation motion acts only on a broken connection.
+// Switching it off keeps the pose intact without changing the outcome.
+{
+ const high=overtake(120,31,0,true),intact=overtake(120,31,0,true,85,false);
+ const fall=high.strikes[0].fall,leg=fall.cuts[0];
+ const gap=()=>leg.anchorA.clone().applyQuaternion(leg.parent.q).add(leg.parent.position)
+   .distanceTo(leg.anchorB.clone().applyQuaternion(leg.child.q).add(leg.child.position));
+ assert.ok(gap()<.01);
+ run(high,.15);run(intact,.15);
+ assert.ok(gap()>.4&&leg.child.omega.length()>5&&fall.cuts.length===1);
+ assert.ok(intact.strikes[0].fall.joints.every(j=>!j.broken));
+ for(const key of ['speed','heading','vy','points','life'])assert.equal(high[key],intact[key]);
+ const low=overtake(120,3,.4,false,85,false);
+ assert.ok(low.life===0&&low.cutPart==='leg'&&!low.fall.cuts.length);
+ const arm=legacyContact(120,82,.78,{goreEnabled:false});
+ assert.ok(arm.lostArms===2&&!arm.armLosses.length&&arm.life===3&&arm.crashAge<0);
+ const recover=goreEnabled=>run(legacyContact(120,82,0,{goreEnabled,hipLimit:5,shoulderLimit:5}),2);
+ const visible=recover(true),hidden=recover(false);
+ assert.ok(visible.fall.cuts.length&&!hidden.fall.cuts.length&&hidden.fall.joints.some(j=>j.limit&&j.peak>j.limit));
+ for(const key of ['x','d','speed','points','life','crashAge'])assert.equal(visible[key],hidden[key]);
+}
+// The full pulse and two seconds of motion must be available to replay
+// even if the player is already hundreds of metres down the course.
+{
+ const r=patch(150,{crowd:0,airAngle:90});
+ r.applySettings({...r.options,speed:540});r.speed=150;
+ r.y=r.air=r.airMax=1.64;r.airtime=.3;r.grip=0;r.vy=-14;
+ r.airYaw=r.boardAngle=.7;
+ r.traffic=[{x:r.x-.95,s:3,v:6,skin:3,yaw:0,deflect:0}];
+ r.advanceRider=(o,dt)=>{o.s+=o.v*dt};
+ for(let i=0;i<8&&!r.strikes.length;i++)r.tick(1/120,{});
+ const strike=r.strikes[0],{fall}=strike;
+ for(let i=0;i<16;i++)r.tick(1/120,{});
+ assert.ok(r.d-strike.s>10&&r.strikes[0]===strike&&fall.delivered()>0&&fall.delivered()===fall.impulse);
+ while(r.t-strike.t<1.98)r.tick(1/120,{});
+ assert.ok(r.strikes[0]===strike&&fall.age>=1.97&&Number.isFinite(fall.focus.length()));
+ while(r.t-strike.t<2)r.tick(1/120,{});
+ assert.equal(r.strikes.length,0);
+}
 // Test both sides of the raised rail with real steering and moving
 // traffic. All three of these approaches are at zero air clearance.
-function leanHit(hz,yaw,bank,offset,v,otherYaw){
- const r=patch(v,{hearts:3,crowd:0});
+function leanHit(hz,yaw,bank,offset,v,otherYaw,options={}){
+ const r=patch(v,{hearts:3,crowd:0,...options});
  r.applySettings({...r.options,speed:540});r.speed=v;
  r.heading=r.boardAngle=yaw;
  r.bank=bank;r.roll=-bank;r.rollBoard(0,bank);
@@ -626,24 +810,24 @@ for(const hz of [110,120,240]){
  const blade=leanHit(hz,.61,-.62,-.4,65,.29);
  assert.equal(blade.strikes[0].cutPart,'leg');
  assert.ok(blade.life===3&&blade.crashAge<0&&!blade.air&&!blade.traffic.length&&blade.speed>62);
- const boards=leanHit(hz,.61,.62,0,65,0);
+ const boards=leanHit(hz,.61,.62,0,65,0,{bodyHits:0});
  assert.ok(boards.life===2&&boards.fall&&!boards.strikes.length);
- const hard=leanHit(hz,-.61,-.6,-1.55,146,0);
+ const hard=leanHit(hz,-.61,-.6,-1.55,146,0,{bodyHits:0});
  assert.ok(hard.life===0&&hard.impactG>=75&&hard.crashAge>=0);
  const scored=hard.endDistance;
  run(hard,2.9);assert.ok(!hard.over&&hard.fall.age>1.8);
  run(hard,.5);assert.ok(hard.over);
  const time=hard.fall.age;hard.advanceCrash(.05);
  assert.ok(hard.fall.age>time&&hard.endDistance===scored);
- const arm=collisionTrial(hz,82,.78);
+ const arm=legacyContact(hz,82,.78);
  assert.ok(arm.lostArms===2&&arm.life===3&&arm.crashAge<0&&arm.armLosses.length===1);
  const loose=arm.armLosses[0].fall;
  assert.ok(loose.cuts[0].peak>arm.options.shoulderLimit);
  assert.deepEqual(loose.bodies.map(b=>b.kind),['Arm','Forearm']);
  const d=arm.d;run(arm,.3,{up:true});assert.ok(arm.d>d+20&&arm.lostArms===2);
- assert.equal(collisionTrial(hz,82,.78,0,0,0,{shoulderLimit:200}).lostArms,0);
- assert.equal(collisionTrial(hz,48,.78,0,0,0,{shoulderLimit:5}).lostArms,2);
- const custom=collisionTrial(hz,48,0,0,0,0,{hipLimit:105,shoulderLimit:25});
+ assert.equal(legacyContact(hz,82,.78,{shoulderLimit:200}).lostArms,0);
+ assert.equal(legacyContact(hz,48,.78,{shoulderLimit:5}).lostArms,2);
+ const custom=legacyContact(hz,48,0,{hipLimit:105,shoulderLimit:25});
  for(const j of custom.fall.joints)if(j.limit)assert.equal(j.limit,j.arm?25:105);
 }
 // The same total collision acceleration applied at different positions
@@ -677,11 +861,11 @@ assert.deepEqual(stumble(0,.24,-.4,47).cuts.map(j=>j.child.object.name),['Leg R'
 const slowFrames=stumble(-.5,1.3,-.03,47,24);
 assert.equal(armHit.cuts[0].time,slowFrames.cuts[0].time);
 assert.ok(armHit.focus.distanceTo(slowFrames.focus)<1e-9);
-const gentleHit=collisionTrial(120,22,0);
+const gentleHit=legacyContact(120,22,0);
 run(gentleHit,.75,{right:true,up:true});assert.equal(gentleHit.fall.cuts.length,0);
-const passiveHit=collisionTrial(120,22,0);
+const passiveHit=legacyContact(120,22,0);
 run(passiveHit,.75);assert.ok(gentleHit.fall.focus.distanceTo(passiveHit.fall.focus)<1e-8);
-const crash=new Ride(false,()=>{},112,{hearts:3});
+const crash=new Ride(false,()=>{},112,{hearts:3,bodyHits:0});
 crash.traffic=[{x:crash.x,base:crash.x,s:1,seed:0,v:6,deflect:0}];run(crash,.3);
 assert.equal(crash.life,2);assert.ok(crash.crashAge>.2);
 const points=crash.points;crash.jump();run(crash,.5,{left:true});assert.equal(crash.points,points);assert.equal(crash.air,0);
@@ -689,10 +873,12 @@ run(crash,.66);assert.ok(crash.crashAge<0&&crash.cool>0&&crash.life===2);
 const wipes=[];const wipe=new Ride(false,e=>wipes.push(e));
 run(wipe,120,{up:true});assert.ok(wipe.over);assert.equal(wipe.life,0);assert.equal(wipes.filter(e=>e==='over').length,1);
 let totalTube=0;
-for(const [sea,period] of [[false,541],[false,480],[true,541]]){
+// These seeded Coast routes rely on deck clashes stopping the board
+// before it reaches a leg. Keep their original long-run traffic coverage.
+for(const [sea,period,options] of [[false,541,{bodyHits:0}],[false,480,{bodyHits:0}],[true,541]]){
  let peakTraffic=0,wet=0,under=0,flight=0;
  const hold=Math.round(period*.233);
- const events=[],ride=new Ride(sea,e=>events.push(e));
+ const events=[],ride=new Ride(sea,e=>events.push(e),70403,options);
  ride.life=10000;
  for(let i=0;i<180*110;i++){
    ride.tick(step,{up:i%180<116,left:i%period<hold,right:i%period>period-hold,shift:i%800<250});

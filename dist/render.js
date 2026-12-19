@@ -1,10 +1,18 @@
 import * as T from './three.module.js';
-import {makeBreakaway} from './breakaway.js';
+import {makeBreakaway,organHit} from './breakaway.js';
+import {makeImpact} from './impact.js';
+import {makeBleeding} from './bleeding.js';
+import {updateTrafficArms} from './arm.js';
+import {makeOrgans} from './organs.js';
+import {aimReplay} from './replay.js';
+import {activeStrike,aimFollow,shotStrength} from './follow.js';
+import {adjustCamera,previewStrike} from './camera.js';
+import {makeSplash} from './splash.js';
 import {makeLens} from './lens.js';
 import {makePOV} from './pov.js';
 import {makeOcean} from './ocean.js';
 import {makeScenery} from './scenery.js';
-import {makeSurfer,makeBoat} from './models.js';
+import {makeSurfer,makeBoat,placeTraffic} from './models.js';
 import {axis,wall,chop,detailScale,lipAngle,lipReach,bankRise,swell,sat,breakAt,lipDrop,coastFront,closure,washout,washCentre} from './water.js';
 import {parcelCount} from './parcels.js';
 import {approach,clamp} from './ride.js';
@@ -29,7 +37,7 @@ function makeTrails(scene){
  const history=[];let last=0;
  function draw(r,all){
    const boat=r.offshore;
-   if(last>=r.d)history.length=0;
+   if(last>=r.d||r.review)history.length=0;
    // Measure the trail along the traveled arc. A flat 10 m down-course
    // projection would stretch the wake to over 100 m at an 85° turn.
    const prev=history[0];
@@ -143,8 +151,8 @@ function makeCloseout(scene,camera){
    if(prev!==r||!pressure){prev=r;crest=0}
    // During a wipeout the breaking water dissipates in place rather
    // than running backwards across the surfer as pressure drops.
-   crest=r.crashAge>=0?max(crest,pressure):pressure;
-   roller.visible=pressure>.005;sheet.visible=roller.visible&&crest>.21;
+   crest=r.review?(r.swallowed?1:pressure):r.crashAge>=0?max(crest,pressure):pressure;
+   roller.visible=pressure>.005;sheet.visible=!r.review&&roller.visible&&crest>.21;
    if(!roller.visible)return 0;
    const t=r.t,alpha=sat(pressure*1.35);
    uniforms.flow.value.set(t,alpha,crest,camera.aspect);
@@ -189,7 +197,7 @@ function makeSpray(scene){
  const p=new T.Points(g,m);p.frustumCulled=false;p.renderOrder=3;scene.add(p);
  let cursor=0,lastD=0,lastT=0,lastCount=-1;
  return function(r,crest){
-   const sea=r.offshore,scale=sea?1:clamp(r.options.spray*.01,0,maxScale);
+   const sea=r.offshore,scale=r.review?0:sea?1:clamp(r.options.spray*.01,0,maxScale);
    const pool=Math.round((sea?880:dropsAt100)*scale);
    const foam=sea?0:Math.round(parcelCount*scale),mist=sea?0:Math.round(lipAt100*scale*sat(r.coast.height/.35));
    const foamEnd=pool+foam,N=foamEnd+mist;
@@ -214,26 +222,21 @@ function makeSpray(scene){
    const bite=sea?0:r.bite,side=Math.sign(r.bank),flow=sat(r.speed/32);
    const rate=sea?1830*(1+.5*abs(r.steer)+r.foam):1150*(1+2.55*bite+1.42*r.foam+1.5*sat(r.sink*3));
    const n=Math.floor(dt*rate*scale*(sea?1:r.grip)+random());
-   // Emit a single outward fan at the impact point, even when a short
-   // flight and its landing both happen between rendered frames.
-   const hit=!sea&&r.sinceLanding+.00001<dt?sat((r.landingSpeed-1)/11):0;
-   const steady=sea&&r.air>=.2?0:n;
-   const drops=steady+Math.round(172*hit*scale);
+   const drops=sea&&r.air>=.2?0:n;
    if(r.crashAge<0)for(let k=0;k<drops;k++){
      const i=cursor++%pool,j=i*3;
-     const landing=k>=steady;
-     const sample=sea||landing?1:random();
+     const sample=sea?1:random();
      const crest=sample<.31*bite,fan=!crest&&sample<.89*bite;
      const f=crest?side:fan?-side:(random()>.5?1:-1);
-     const power=1+r.foam*.64+r.jolt*2.7+(sea?max(0,-f*r.steer)*1.6:landing?1.32*hit:0);
-     const back=sea?.70+random()*1.03:landing?random()*1.99-1.11:crest?random()*1.42-.91:fan?.38+random()*.56:.04+random()*.71;
+     const power=1+r.foam*.64+r.jolt*2.7+(sea?max(0,-f*r.steer)*1.6:0);
+     const back=sea?.70+random()*1.03:crest?random()*1.42-.91:fan?.38+random()*.56:.04+random()*.71;
      const acrossDeck=sea?f*.65:crest?side*(.21+random()*.13):fan?side*(.21-random()*.32):f*.19;
-     const lag=sea||crest?0:landing?r.sinceLanding*r.speed:random()*min(dt,.042)*r.speed;
+     const lag=sea||crest?0:random()*min(dt,.042)*r.speed;
      A[j]=r.x+(sea?acrossDeck-back*r.vx/max(10,r.speed):acrossDeck*along-back*across-lag*sin(r.heading));
      A[j+2]=back*along+acrossDeck*across+lag*cos(r.heading);
      A[j+1]=sea?r.y+.03-r.pitch*back:r.y+.042-(back+lag)*Math.tan(r.pitch)+acrossDeck*Math.tan(r.surfaceRoll);
      // During a skim, spray still starts on the water even if the deck is clear.
-     if(landing||!sea&&r.airtime)A[j+1]=r.surface(A[j],r.d-A[j+2],r.t)+.045;
+     if(!sea&&r.airtime)A[j+1]=r.surface(A[j],r.d-A[j+2],r.t)+.045;
      // Water pressed out from under the back foot fans across the wake.
      // Couple the height and sideways velocity so the spray forms a sheet.
      const jet=fan?(.38+random()*.62)*bite*(.45+.73*flow):0;
@@ -242,7 +245,7 @@ function makeSpray(scene){
      const speed=r.speed*(crest?.50+random()*.30:fan?.42+random()*.30:.12+random()*.49);
      if(!sea){
        if(crest)vel[j+1]=1.25+random()*3.2*bite;
-       if(fan||landing)vel[j+1]*=1.18;
+       if(fan)vel[j+1]*=1.18;
        vel[j+1]+=clamp(spray*Math.tan(r.surfaceRoll)+speed*Math.tan(r.pitch),-4,5);
      }
      vel[j]=spray*along+speed*across;vel[j+2]=spray*across-speed*along;
@@ -310,19 +313,9 @@ function makeSpray(scene){
  };
 }
 
-// The intact traffic mesh and its breakaway rig share an identical stance
-// and waterline. At contact the player's camera keeps travelling as usual.
-function placeTraffic(item,o,surface,t,d,sea){
- const {x,s,yaw}=o;
- item.position.set(x,surface(x,s,t)+(sea?.12:.08),d-s);
- const pitch=atan((surface(x,s+.75,t)-surface(x,s-.75,t))/1.5);
- const roll=atan(surface(x+.5,s,t)-surface(x-.5,s,t))+yaw*.45;
- item.rotation.set(pitch,yaw,roll,'YXZ');
-}
-
-// Keep the same posed mesh and shoulder location as the physics rig.
-// Only the detached arm continues on its own path through the water.
-function makeArmLosses(scene,hero){
+// The shoulder stream belongs to the rider in the current view. The
+// detached arms are live physics objects, hidden during replay.
+export function makeArmLosses(scene,hero,display=scene){
  const torso=hero.getObjectByName('Sun and swell jersey');
  const cap=new T.IcosahedronGeometry(.073,0);
  const material=new T.MeshLambertMaterial({color:0x9e1124,flatShading:true});
@@ -331,73 +324,73 @@ function makeArmLosses(scene,hero){
    const mark=new T.Mesh(cap,material);
    mark.name='Shoulder';mark.visible=false;mark.position.set(.196*side,.422,0);
    mark.scale.set(.73,1,1);torso.add(mark);
-   return {side,bit:1<<i,parts,mark,loss:null};
+   return {side,bit:1<<i,parts,mark};
  });
+ const bleeding=makeBleeding(display,arms),loose=[];
  function release(a){
-   a.pieces?.reset();a.loss=a.context=null;
+   a.pieces.reset();a.loss=a.context=null;
  }
  function reset(){
+   bleeding.reset();
+   for(const a of loose)if(a.loss)release(a);
    for(const a of arms){
-     release(a);a.mark.visible=false;
+     a.mark.visible=false;
      for(const m of a.parts)m.visible=true;
    }
  }
  function update(r){
+   const show=!r.offshore&&r.goreEnabled!==false;
+   const riding=show&&(r.crashAge??-1)<0&&!r.over;
    for(const a of arms){
-     const lost=!!(r.lostArms&a.bit);
+     const lost=riding&&!!(r.lostArms&a.bit);
      if(lost!==a.mark.visible){
        a.mark.visible=lost;
        for(const m of a.parts)m.visible=!lost;
      }
-     const loss=lost&&r.armLosses?.find(e=>e.side===a.side);
-     if(!loss){if(a.loss)release(a);continue}
+   }
+   bleeding.update(r);
+   if(r.review)return;
+   // A clash can release the same side on two different riders. Key by
+   // loss object so no piece can displace another rider's arm.
+   const losses=r.armLosses;
+   for(const a of loose)if(a.loss&&(!show||!losses?.includes(a.loss)))release(a);
+   if(!show||!losses?.length)return;
+   for(const loss of losses){
+     let a=loose.find(p=>p.loss===loss)??loose.find(p=>!p.loss);
+     if(!a){a={pieces:makeBreakaway(scene)};loose.push(a)}
      if(loss!==a.loss){
-       a.loss=loss;a.pieces??=makeBreakaway(scene);
+       a.loss=loss;
        a.context={fall:loss.fall,armOnly:true,surface:r.surface,coast:r.coast};
-       a.pieces.start(null,a.context);
+       a.pieces.start(a.context);
      }
-     a.context.t=r.t;a.context.d=r.d;
+     a.context.t=r.t;a.context.d=r.d;a.context.coast=r.coast;
      a.pieces.update(a.context);
    }
  }
  return {update,reset};
 }
 
+// Ride owns each struck surfer's motion, including the recoil on the
+// player. Reuse the visual effects without restarting the fall on redraw.
 function makeStrikes(scene){
- const rigs=new Map(),pool=[];
+ const pool=[];
  function release(slot){
-   slot.pieces.reset();slot.hit=null;slot.frame.visible=false;
+   slot.pieces.reset();slot.hit=null;
  }
  function reset(){for(const slot of pool)release(slot)}
- function update(r,dt){
-   const hits=r.strikes;
-   for(const slot of pool)if(slot.hit&&!hits?.includes(slot.hit))release(slot);
-   if(!hits?.length)return;
-   for(const hit of hits){
+ function update(r){
+   for(const slot of pool)if(slot.hit&&!r.strikes.includes(slot.hit))release(slot);
+   for(const hit of r.strikes){
      let slot=pool.find(p=>p.hit===hit);
      if(!slot){
        slot=pool.find(p=>!p.hit);
        if(!slot){
-         if(pool.length>=3)continue;
-         const frame=new T.Group();frame.name='Struck surfer';scene.add(frame);
-         slot={frame,pieces:makeBreakaway(frame)};pool.push(slot);
+         slot={pieces:makeBreakaway(scene)};pool.push(slot);
        }
-       const skin=hit.skin||1;
-       if(!rigs.has(skin))rigs.set(skin,makeSurfer(skin,true));
-       const rig=rigs.get(skin);
-       placeTraffic(rig,hit,r.surface,hit.t,hit.s,false);
-       const vx=-sin(hit.yaw)*hit.v;
-       const vy=(r.surface(hit.x+.02*vx,hit.s+.02*hit.v,hit.t+.02)-rig.position.y+.08)/.02;
-       slot.hit=hit;slot.frame.visible=true;
-       slot.context={...hit,d:hit.s,speed:hit.v,vx,vy,heading:-hit.yaw,surface:r.surface,crashAge:0,
-         crashDuration:1.55,npcHit:true};
-       slot.pieces.start(rig,slot.context);
+       slot.hit=hit;
+       slot.pieces.start(hit);
      }
-     // Keep the origin fixed at the impact point on the moving swell.
-     // The parent translates once, carrying limbs, droplets and foam.
-     slot.frame.position.z=r.d-hit.s;
-     slot.context.t=r.t;slot.context.crashAge=r.t-hit.t;
-     slot.pieces.update(slot.context,dt);
+     slot.pieces.update(r);
    }
  }
  return {update,reset};
@@ -418,10 +411,14 @@ export class World{
    this.ocean=makeOcean(scene);this.scenery=makeScenery(scene);
    this.hero=[makeSurfer(),makeBoat()];scene.add(...this.hero);
    this.head=this.hero[0].getObjectByName('Windswept hair');this.eye=new T.Vector3();
-   this.pieces=makeBreakaway(scene);this.breakId=0;
-   this.strikes=makeStrikes(scene);
-   this.armLosses=makeArmLosses(scene,this.hero[0]);
-   this.others=[[],[]];this.trails=makeTrails(scene);this.spray=makeSpray(scene);
+   // Hide the whole live effect pass while scrubbing. Recreating it on
+   // return would fire old splashes a second time and restart blood trails.
+   this.liveEffects=new T.Group();scene.add(this.liveEffects);
+   this.replayEffects=[];
+   this.pieces=makeBreakaway(this.liveEffects);this.breakId=0;
+   this.strikes=makeStrikes(this.liveEffects);
+   this.armLosses=makeArmLosses(this.liveEffects,this.hero[0],scene);
+   this.others=[[],[]];this.trails=makeTrails(scene);this.spray=makeSpray(scene);this.splash=makeSplash(scene);
    this.closeout=makeCloseout(scene,this.camera);
    this.shadow=new T.Mesh(new T.CircleGeometry(1,28),new T.MeshBasicMaterial({transparent:true,color:0x001d3e,opacity:.31,depthWrite:false,side:T.DoubleSide}));
    this.shadow.geometry.rotateX(-Math.PI/2);scene.add(this.shadow);
@@ -442,11 +439,12 @@ export class World{
    this.scene.fog.color.set(r.offshore?0xffbe94:0xffe2c6);this.scene.fog.density=r.offshore?.0053:.0088;
    for(const pool of this.others)for(const obj of pool)obj.visible=false;
  }
- draw(r,dt,fp){
+ draw(r,dt,fp,review=null,cameraPreview=null){
    const sea=r.offshore,mode=+sea,cam=this.camera;
    const crashing=r.crashAge>=0;
    if(crashing)fp=false;
-   const fresh=r!==this.prev;
+   this.liveEffects.visible=!review;
+   const fresh=!review&&r!==this.prev;
    if(fresh)this.fresh(r);
    const step=fresh?1:dt;
    const flying=!sea&&r.airtime>0&&!crashing;
@@ -459,14 +457,14 @@ export class World{
    // The deck rolls into the working rail while the fins follow the moving water.
    const yaw=sea?-atan(r.vx/max(9,r.speed))*.9:-r.boardAngle;
    hero.rotation.set(r.pitch+(sea?.032:0),yaw,r.roll,'YXZ');
-   hero.userData.pose(r.steer,r.poseCrouch??min(1,r.crouch+1.6*r.sink),sea?sat(r.air*.5):glide,r.t,r.bite,r.bank,r.airYaw,r.tremble);
-   if(crashing){
+   hero.userData.pose(r.steer,r.poseCrouch??min(1,r.crouch+1.6*r.sink),sea?sat(r.air*.5):glide,r.t,r.bite,r.bank,r.airYaw,r.tremble,r.jumpFlex,r.airKick);
+   if(crashing&&!review){
      if(this.breakId!==r.crashCount){
        this.breakId=r.crashCount;
-       this.pieces.start(hero,r);
+       this.pieces.start(r);
      }
      this.pieces.update(r,dt);
-   }else if(this.breakId){this.pieces.reset();this.breakId=0}
+   }else if(!review&&this.breakId){this.pieces.reset();this.breakId=0}
    const shadow=this.shadow;shadow.visible=!crashing;
    shadow.position.set(r.x,S(r.x,0)+.036,0);
    const shX=sea?0:sin(r.boardAngle),shZ=sea?1:cos(r.boardAngle);
@@ -486,11 +484,30 @@ export class World{
      }
      n++;item.visible=true;
      placeTraffic(item,o,r.surface,r.t,r.d,sea);
+     if(!sea)updateTrafficArms(item,o,r.goreEnabled);
    }
    for(let i=n;i<pool.length;i++)pool[i].visible=false;
-   this.strikes.update(r,dt);
-   if(!sea)this.armLosses.update(r);
-   this.trails(r,[r,...r.traffic]);this.spray(r,this.closeout(r));
+   if(!review)this.strikes.update(r);
+   this.armLosses.update(r);
+   this.trails(r,[r,...r.traffic]);this.spray(r,this.closeout(r));this.splash(r);
+   if(this.reviewGroup&&this.reviewGroup!==review?.view.group){
+     this.scene.remove(this.reviewGroup);this.reviewGroup=null;
+     for(const fx of this.replayEffects){fx.blood.reset();fx.organs(null,null,0)}
+   }
+   if(review){
+     if(!this.reviewGroup){this.reviewGroup=review.view.group;this.scene.add(this.reviewGroup)}
+     const effects=review.view.effects;
+     for(let i=0;i<Math.max(effects.length,this.replayEffects.length);i++){
+       const fx=this.replayEffects[i]??={blood:makeImpact(this.scene),organs:makeOrgans(this.scene)};
+       const c=effects[i];
+       if(!c){fx.blood.reset();fx.organs(null,null,0);continue}
+       fx.blood.seek(c,c.hit,r.t-c.hit.time);
+       const hit=organHit(c);fx.organs(c,hit,r.t-hit.time);
+     }
+     aimReplay(cam,review.view,review.angle,review.zoom);
+     this.ocean(r,1);this.pov(r,false,glide,hero,1);this.lens(r,false,0,1);
+     this.renderer.render(this.scene,cam);return;
+   }
    const pullback=crashing?sat(r.crashAge*4.4):0;
    const hz=sea?7.25:5.25+1.35*pullback+.57*glide;
    const back=fp?(sea?.88:.22):hz*(cam.aspect<.86?1.27:1);
@@ -568,6 +585,29 @@ export class World{
    cam.rotation.set(this.camPitch+nod,yawCam,this.camRoll+shakeRoll,'YXZ');
    const fov=(fp?72:sea?63:60)+sat((r.speed-18)/31)*7+(cam.aspect<.8?10:0);
    if(abs(cam.fov-fov)>.05){cam.fov=fov;cam.updateProjectionMatrix()}
+   // Keep the struck rider between the chase camera and the player
+   // briefly. The camera settles back without changing the riding line.
+   const previewHit=!sea&&cameraPreview==='hit';
+   const previewWide=!sea&&cameraPreview==='wide';
+   const strike=previewHit||previewWide?previewStrike(r):cameraPreview==='chase'?null:activeStrike(r);
+   const follow=strike&&(previewHit||this.followRider);
+   const wide=strike&&!crashing&&!fp&&(previewWide||this.impactCamera);
+   if(!sea&&!fp&&!follow&&!wide)adjustCamera(cam,r);
+   if(follow){
+     aimFollow(cam,r,strike,fp,previewHit);
+     fp=false;hero.visible=!crashing;
+   }else if(wide){
+     const fallen=strike.fall;
+     const gap=r.d-strike.s+fallen.focus.z;
+     const strength=previewWide?1:shotStrength(r,strike);
+     const pull=Math.min(10,Math.max(0,gap+1.6))*strength;
+     cam.position.z+=pull;cam.position.x+=.24*pull;
+     cam.position.y=Math.max(y+.37*pull,S(cam.position.x,cam.position.z)+.75);
+     const original=cam.quaternion.clone();
+     cam.lookAt(r.x,r.y+.64,Math.min(5,Math.max(0,gap*.46)));
+     cam.quaternion.slerp(original,1-strength);
+     adjustCamera(cam,r,strength,strike);
+   }
    const clearance=y-apron;
    this.ocean(r,fp?clearance:1);
    this.pov(r,fp,glide,hero,clearance);

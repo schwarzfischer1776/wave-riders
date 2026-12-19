@@ -107,6 +107,15 @@ function traffic(key) {
   return rig;
 }
 
+// Keep the visible traffic, swept collision shapes and falling rider
+// on the same moving waterline with the same pitch, yaw and roll.
+export function placeTraffic(item,{x,s,yaw=0},surface,t,d,sea=false){
+  item.position.set(x,surface(x,s,t)+(sea?.12:.08),d-s);
+  const pitch=Math.atan((surface(x,s+.75,t)-surface(x,s-.75,t))/1.5);
+  const roll=Math.atan(surface(x+.5,s,t)-surface(x-.5,s,t))+yaw*.45;
+  item.rotation.set(pitch,yaw,roll,'YXZ');
+}
+
 function surfboard(rig,paint,minor) {
   const b=batch(), cream=0xffefc6, rails=tint(paint,.6);
   // Rocker rises at the nose and tail, with a shallow crown and hard rails.
@@ -197,12 +206,14 @@ function limb(rig,name,rows,paints,minor) {
   const b=batch(); b.loft(rows,paints,minor?6:9); return b.add(rig,name);
 }
 
-export function makeSurfer(variant=0,articulated=false) {
-  const minor=variant!==0, idx=Math.abs(Math.trunc(variant))%paints.length, key='Surfer '+idx;
+export function makeSurfer(variant=0,articulated=false,lostArms=0) {
+  const minor=variant!==0, idx=Math.abs(Math.trunc(variant))%paints.length;
+  const key='Surfer '+idx+(lostArms?' arms '+lostArms:'');
   if(minor&&!articulated&&npcCache.has(key)) return traffic(key);
   const [shirt,board,skin,hair,trunks]=paints[idx], rig=new THREE.Group();
   rig.name='Surfer';
-  surfboard(rig,board,minor);
+  const deck=surfboard(rig,board,minor);
+  let leashMesh;
   const torso=shirtMesh(rig,shirt,skin,minor), head=headMesh(rig,skin,hair,minor);
   const hips=limb(rig,'Board shorts',[[-.10,.195,.134],[-.019,.197,.144],[.043,.184,.128],[.055,.173,.124]],[trunks,trunks,ink],minor);
   const legs=[],arms=[];
@@ -223,7 +234,15 @@ export function makeSurfer(variant=0,articulated=false) {
     const footM=foot.add(rig,'Bare foot');
     footM.position.set(s*.034,.148,s>0?-.456:.495);
     footM.rotation.y=s>0?.94:1.55;
-    legs.push({s,thigh,calf,foot:footM.position});
+    legs.push({s,thigh,calf,foot:footM.position,footM,rest:footM.position.clone(),orientation:footM.quaternion.clone()});
+    // Bake a capped shoulder into the static traffic mesh. The contact
+    // rig always retains both arms so its bone indices stay stable.
+    if(minor&&!articulated&&(lostArms&(s<0?1:2))){
+      const cap=batch();
+      cap.ell([s*.196,.422,0],[.054,.073,.073],0x9e1124);
+      cap.add(torso,'Shoulder');
+      continue;
+    }
     const upper=limb(rig,'Sleeve and upper arm',[
       [-.223,.044,.047],[-.065,.09,.09],[.196,.094,.09],[.423,.082,.08],[.491,.082,.082],[.544,.079,.079],[.559,.064,.065],[.765,.062,.064],[1.035,.047,.052]
     ],[shirt,shirt,shirt,white,shirt,tint(skin,.62),skin,skin],minor);
@@ -245,7 +264,7 @@ export function makeSurfer(variant=0,articulated=false) {
   if(!minor||articulated){
     const leash=batch(),points=[[-.025,.189,.522],[-.125,.17,.62],[-.152,.129,.726],[-.15,.119,.82],[-.125,.115,.949],[-.067,.126,1.013],[0,.13,1.057]];
     for(let i=1;i<points.length;i++) leash.rod(points[i-1],points[i],.0065,ink,5);
-    leash.add(rig,'Leash');
+    leashMesh=leash.add(rig,'Leash');
   }
   const dir=V(),goal=V(),joint=V(),bend=V(),base=V(),end=V();
   const target=new THREE.Quaternion(),angles=new THREE.Euler(),reach=V();
@@ -256,7 +275,18 @@ export function makeSurfer(variant=0,articulated=false) {
     part.quaternion.setFromUnitVectors(UP,dir.normalize());
   }
   // Place the knee on the circle where the two fixed-length leg bones meet.
-  function pose(steer=0,crouch=0,air=0,time=0,bite=0,bank=0,airYaw=0,tremble=0) {
+  function pose(steer=0,crouch=0,air=0,time=0,bite=0,bank=0,airYaw=0,tremble=0,jumpFlex=0,airKick=0) {
+    // Kick the deck down and tailward relative to the rider. The feet
+    // and leash stay fixed to the rotating deck throughout the stroke.
+    if(!minor&&(airKick||deck.position.z)){
+      deck.position.set(0,-.084*airKick,.155*airKick);
+      deck.rotation.x=.105*airKick;
+      leashMesh.position.copy(deck.position);leashMesh.quaternion.copy(deck.quaternion);
+      for(const {foot,footM,rest,orientation} of legs){
+        foot.copy(rest).applyQuaternion(deck.quaternion).add(deck.position);
+        footM.quaternion.multiplyQuaternions(deck.quaternion,orientation);
+      }
+    }
     // The feet follow the board. The hips turn partway back toward the
     // flight path, and the shoulders and extended arms counter the spin.
     // Keep the remaining twist through the first instant of contact.
@@ -264,21 +294,39 @@ export function makeSurfer(variant=0,articulated=false) {
     // Drop the hips toward the tail as pressure builds. The deck supplies
     // much of the lean already, so keep the upper body balanced over the rail.
     const load=minor?0:Math.min(1,.38*Math.abs(steer)+.62*bite)*(1-air);
-    const flex=Math.min(1,crouch+.23*Math.abs(steer)+.22*air+.41*load);
+    // A hard turn or full throttle can already use the entire riding
+    // tuck. The takeoff squat has its own travel below that stance.
+    const flex=Math.min(1,crouch+.23*Math.abs(steer)+.41*load);
+    const squat=minor?0:jumpFlex;
     const sway=.013*Math.sin(3.1*time), roll=.15*steer;
     hips.position.set(.088+.155*steer+.041*flex,.863-.245*flex+sway,.053+.055*flex);
     hips.position.x+=(.064*steer-hips.position.x)*load;
     hips.position.z+=.049*load;
+    if(squat){
+      // Sit back over the heels and centre the weight between the feet.
+      hips.position.x+=(.15+.04*steer-hips.position.x)*squat;
+      hips.position.y-=(.187+.68*sway)*squat;
+      hips.position.z+=(.126-hips.position.z)*squat;
+    }
     hips.rotation.set(-.05,1.105-.098*steer+.31*twist,-.065*steer,'YXZ');
+    if(airKick&&!minor){
+      hips.position.z+=.046*airKick;
+      // Follow the rear ankle only as far as the leg's reach requires.
+      for(const {s,foot} of legs){
+        base.set(.101*s,-.041,0).applyQuaternion(hips.quaternion).add(hips.position);
+        const span=.882**2-(base.x-foot.x)**2-(base.z-foot.z)**2;
+        hips.position.y-=Math.max(0,base.y-foot.y-Math.sqrt(Math.max(.01,span)));
+      }
+    }
     torso.position.copy(hips.position);
-    torso.rotation.set(-.284-.445*flex+.064*air,.631-.205*steer,.092-roll+.047*flex,'YXZ');
+    torso.rotation.set(-.284-.445*flex+.064*air-.20*squat,.631-.205*steer,.092-roll+.047*flex,'YXZ');
     if(load){
-      target.setFromEuler(angles.set(-.40-.26*flex,.63-.38*steer,.34*bank-.04*steer,'ZXY'));
+      target.setFromEuler(angles.set(-.40-.26*flex-.24*squat,.63-.38*steer,.34*bank-.04*steer,'ZXY'));
       torso.quaternion.slerp(target,load);
     }
     if(twist)torso.quaternion.premultiply(target.setFromAxisAngle(UP,1.16*twist));
     head.position.set(0,.652,-.023).applyQuaternion(torso.quaternion).add(torso.position);
-    head.rotation.set(-.106-.11*flex,.08-.435*steer,.075-.13*steer,'YXZ');
+    head.rotation.set(-.106-.11*flex+.13*squat,.08-.435*steer,.075-.13*steer,'YXZ');
     if(load){
       target.setFromEuler(angles.set(-.09,.04-.61*steer,.8*bank,'ZXY'));
       head.quaternion.slerp(target,load);
@@ -291,6 +339,7 @@ export function makeSurfer(variant=0,articulated=false) {
       const d=goal.length(); goal.normalize();
       // Open the back knee toward the tail when the toe rail drops.
       bend.set(-.84,0,s>0?-.63:-.043+.55*load*Math.max(0,-steer));
+      bend.z+=(s>0?-.21:.29)*squat;
       // Rotate the bend plane around the hip-to-foot axis. Both feet
       // stay planted and the two fixed-length leg bones keep their reach.
       if(tremble)bend.applyAxisAngle(goal,tremble*s*(s*steer>0?.19:.115));
@@ -300,6 +349,9 @@ export function makeSurfer(variant=0,articulated=false) {
       connect(leg.thigh,base,joint); connect(leg.calf,joint,foot);
     }
     const extension=load*Math.min(1,Math.abs(steer)*3);
+    // As the shoulders twist across the board, float the elbows over
+    // the bent knees rather than swinging through them.
+    const balance=Math.min(1,.79*air+1.75*Math.abs(twist));
     for(const arm of arms) {
       const {s}=arm;
       base.set(.202*s,.422,0).applyQuaternion(torso.quaternion).add(torso.position);
@@ -309,11 +361,21 @@ export function makeSurfer(variant=0,articulated=false) {
       const inside=s*steer>0;
       bend.set(s*.82,(s>0?-.48:-.225)+lift,-s*.59);
       if(extension)bend.lerp(inside?reach.set(s*.9,s>0?-.26:-.68,s>0?0:.26):reach.set(s*.85,-.35,-s*.62),extension);
+      // Draw the elbows in for takeoff. The forward hand reaches past
+      // the front knee while the trailing arm swings back for balance.
+      if(squat){
+        const rise=.18*s*steer+.82*balance;
+        bend.lerp(s>0?reach.set(.74,-.58+rise,-.24):reach.set(-.72,-.39+rise,.70),squat);
+      }
       if(twist)bend.applyAxisAngle(UP,1.09*twist);
       bend.setLength(.335);
       joint.copy(base).add(bend);
       end.set(s*.663-.18,(s>0?-.16:-.68)+lift*.78,-s*.79-.12);
       if(extension)end.lerp(inside?reach.set(s*.64,-.68,-s*.33-.18):reach.set(s*.72,-.50,-s*.55),extension);
+      if(squat){
+        const rise=.18*s*steer+.52*balance;
+        end.lerp(s>0?reach.set(.08,-.42+rise,-1):reach.set(-.69,-.87+rise,.05),squat);
+      }
       if(twist)end.applyAxisAngle(UP,.94*twist);
       end.setLength(.287).add(joint);
       connect(arm.upper,base,joint); connect(arm.fore,joint,end);

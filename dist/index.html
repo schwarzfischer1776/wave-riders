@@ -26,6 +26,7 @@
 <symbol id="exitfull" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5M9 20v-5H4"/></symbol>
 <symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h9m6 0h3M3 12h3m6 0h9M3 18h10m6 0h2"/><circle cx="15" cy="6" r="2.5"/><circle cx="9" cy="12" r="2.5"/><circle cx="16" cy="18" r="2.5"/></symbol>
 <symbol id="keys" viewBox="0 0 28 24"><rect x="1" y="4" width="26" height="16" rx="3"/><path d="M6 9h.2M10 9h.2M14 9h.2M18 9h.2M22 9h.2M6 12.5h.2M10 12.5h.2M14 12.5h.2M18 12.5h.2M22 12.5h.2M9 16h10"/></symbol>
+<symbol id="again" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4q0-2 2-1l14 8q1.6 1 0 2L7 21q-2 1-2-1Z"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><path stroke-width="4" stroke-linecap="butt" d="M8 4v16M16 4v16"/></symbol>
 <symbol id="camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
@@ -53,7 +54,14 @@
  </div>
 </main>
 <div id="hud" hidden>
- <div class="stats"><div id="courseName">Coast</div><div id="score">0</div><div class="lives"><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></div></div>
+ <div class="stats">
+   <div id="courseName">Coast</div><div id="score">0</div>
+   <div id="lives" class="lives"><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></div>
+   <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" hidden>
+     <svg aria-hidden="true"><use href="#heart"/></svg><span id="healthValue">100%</span>
+     <div class="health-track"><div id="healthFill"></div></div>
+   </div>
+ </div>
  <div id="mileage"><span id="meters">0</span> <small>m</small></div>
  <div id="pace"><span id="speed">0</span> <small>km/h</small><div class="speedline"><div id="meter"></div></div></div>
  <div id="forces" hidden>
@@ -80,6 +88,7 @@
   </div>
  </div>
  <div id="condition"></div><div id="toast"></div><div id="tip"></div><div id="hurt"></div>
+ <div id="jumpMeter" hidden><span id="jumpLabel">Jump</span> <span id="jumpLevel"></span><div><div id="jumpFill"></div></div></div>
  <div id="touch">
   <div><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button></div>
   <div><button data-key="shift">Lean</button><button data-key="down">Brake</button><button data-key="jump">Jump</button><button data-key="up" id="throttle">Drive</button></div>
@@ -90,6 +99,7 @@
   <div class="result-course">Coast<span id="resultBest" hidden> · New best</span></div>
   <h2 id="resultTitle">Wipeout</h2>
   <div class="result-score"><span id="resultScore">0</span> <small>pts</small></div>
+  <button id="watch" aria-keyshortcuts="V" hidden><svg aria-hidden="true"><use href="#again"/></svg>Watch replay <kbd>V</kbd></button>
  </header>
  <footer>
   <dl>
@@ -105,6 +115,32 @@
   </div>
  </footer>
 </section>
+<section id="review" aria-labelledby="reviewName" hidden>
+ <div id="reviewOrbit" title="Drag to orbit · Scroll to zoom"></div>
+ <div id="contactPin" hidden aria-hidden="true"></div>
+ <header>
+  <div class="replay-label"><svg aria-hidden="true"><use href="#again"/></svg>Replay <span id="reviewForce"></span></div>
+  <h2 id="reviewName"></h2>
+  <div id="reviewParts"></div>
+  <button id="reviewEvent" title="Next event (N)" hidden>Next event →</button>
+ </header>
+ <button id="reviewBack" title="Back (Esc)"></button>
+ <footer>
+  <div id="reviewCameras" role="group" aria-label="Camera angle">
+   <button data-camera="side">Side</button><button data-camera="chase">Chase</button>
+   <button data-camera="above">Overhead</button><button data-camera="opposite">Reverse</button>
+  </div>
+  <div id="transport">
+   <button id="reviewPlay" title="Play or pause (Space)" aria-label="Play replay"><svg><use href="#play"/></svg></button>
+   <button id="reviewPrev" aria-label="Previous frame" title="Previous frame (←)"><svg viewBox="0 0 24 24"><path d="M6 5v14m13-14L9 12l10 7z"/></svg></button>
+   <button id="reviewNext" aria-label="Next frame" title="Next frame (→)"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+   <div id="reviewTrack"><input type="range" min="0" max="1" step="any" id="timeline" aria-label="Replay timeline"><i aria-hidden="true"></i></div>
+   <span id="reviewTime"></span>
+   <button id="reviewImpact" title="Jump to the main impact (I)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg>Impact</button>
+   <select id="reviewRate" aria-label="Replay speed"><option value=".125">⅛×</option><option value=".25" selected>¼×</option><option value=".5">½×</option><option value="1">1×</option></select>
+  </div>
+ </footer>
+</section>
 <div id="tools">
  <button id="view" aria-label="Switch camera" title="Camera (C)" hidden><svg><use href="#camera"/></svg></button>
  <button id="sound" aria-label="Mute sound" title="Sound (M)"><svg><use href="#volume"/></svg></button>
@@ -116,6 +152,6 @@
  <div id="kicker"></div><h2 id="panelTitle"></h2>
  <div id="content"></div><div id="actions"></div>
 </div></dialog>
-<div id="notice" hidden></div>
+<div id="notice" role="status" hidden></div>
 <script type="module" src="main.js"></script>
 </body></html>

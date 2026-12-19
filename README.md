@@ -2,7 +2,7 @@
 
 **[Play Wave Riders in your browser](https://schwarzfischer1776.github.io/wave-riders/)** · [Start on High Seas](https://schwarzfischer1776.github.io/wave-riders/#high-seas)
 
-Surf a curling wave on **Coast** or race a speedboat along a wall of water on **High Seas**. Wave Riders is an endless, single-player 3D game for keyboard and touch. Each track scores distance and rewards the line you take. Your best scores stay in your browser.
+Surf a curling wave on **Coast** or race a speedboat along a wall of water on **High Seas**. Wave Riders is an endless, single-player 3D game for keyboard and touch. Each track scores distance and rewards the line you take. Your best scores stay in your browser. If storage is blocked or full, new records last until you reload or close the page.
 
 ![A rider gliding down the middle of Coast with a breaking wave to the right](docs/coast.jpg)
 
@@ -41,57 +41,71 @@ Refresh the page after editing a source file. Press **Ctrl+C** in the server ter
 
 ### Coast
 
-**Coast** starts in the middle of the course with one heart. Head right to find the first barrel or ride the swells closer to the beach. Choose **Start ride** or press **Enter** to get ready. The board glides slowly forward until you steer, press **Up** or **W**, jump, or tap the water. Distance, points, collisions and the barrel chase begin with your first input. **R** takes you back to the center for another glide. You can choose three hearts in **Coast settings**.
+**Coast** starts in the middle of the course with one heart by default. Choose three hearts or **100% health** under **Coast settings → Athlete** before you launch. Head right to find the first barrel or ride the swells closer to the beach. Choose **Start ride** or press **Enter** to get ready. The board glides slowly forward until you steer, press **Up** or **W**, jump, or tap the water. Distance, points, collisions and the barrel chase begin with your first input. **R** takes you back to the center for another glide.
 
 Hold **Up** or **W** to tuck and follow the narrow turquoise strip for top speed. Start switching edges before each bend. The arrows beside **Fast line** point back to the strip when you drift away. The strip remains visible between barrels.
 
-The lip curls over the fast line. Ride inside the barrel for extra points, but watch the whitewater chasing you from behind. **Break · 23 m behind** shows the gap to the foam. When **Tuck ↑** appears, accelerate to outrun the break or steer left into clear water. Foam slows the board and weakens the speed boost. If the break catches you, you wipe out and lose a heart.
+The lip curls over the fast line. Ride inside the barrel for extra points, but watch the whitewater chasing you from behind. **Break · 23 m behind** shows the gap to the foam. When **Tuck ↑** appears, accelerate to outrun the break or steer left into clear water. Foam slows the board and weakens the speed boost. If the break catches you, you wipe out and lose a heart or 20–40% health.
 
 The beach is on your left. Long, curved swells travel toward it and taper at the ends, leaving room to cross to the next face. Skim past other surfers to extend a close-pass streak. A jump with enough clearance can save you from a collision.
 
 ### Coast settings
 
-Choose **Settings** with Coast selected, press **G** while surfing, or open **Coast settings** from Pause. **G** also works during a wipeout and after you lose your last heart. Choose **Save for next ride** to keep your result on screen, then press **R** to retry with the new settings. **Ride** controls the board, course and overall sea conditions. **Wave mix** lets you tune small, medium and large waves separately.
+Choose **Settings** with Coast selected, press **G** while surfing, or open **Coast settings** from Pause. **G** also works during a wipeout and after the run ends. Choose **Save for next ride** to keep your result on screen, then press **R** to retry with the new settings.
 
-Switch tabs freely while editing. **Apply settings** saves both tabs in your browser. Mid-ride, **Apply & resume** continues your run. **Reset defaults** restores both tabs before you apply. Close the panel to discard edits. With a tab selected, use the left and right arrows to switch tabs. On a slider, the same keys make single-step adjustments.
+Use **Athlete** for the rider, board and collisions, **Terrain** for the course and water, **Wave mix** for individual wave sizes, **Visuals** for replay recording and effects, and **Camera** to frame the action. With a tab selected, use the left and right arrows to switch tabs or **Home** and **End** to jump to the first and last. On a slider, the arrows make single-step adjustments.
 
-#### Ride
+Switch tabs freely while editing. **Apply settings** saves all five tabs in your browser. Mid-ride, **Apply & resume** continues your run. **Reset defaults** restores all five tabs before you apply. Close the panel or press **Escape** to discard edits.
+
+#### Athlete
 
 | Setting | Default | Range | Effect |
 | --- | --- | --- | --- |
-| Max steering angle | 35° | 5–85° | Furthest you can turn to either side of straight ahead |
+| Max steering angle | 35° | 5–85° | Furthest you can steer on water to either side of straight ahead with Shift or Lean |
+| Without Shift (water) | 66.7% | 0–100% | Share of the maximum water steering angle available without Shift. At 0% hold Shift to steer. At 100% both ranges are equal. |
 | Steering response | 20% | 1–120% | How quickly the board rolls onto an edge and how strongly it turns under pressure |
+| Shift boost | 100% | 0–200% | Scales the extra board lean when carving or setting the landing edge. At 0% both use the same lean. Air rotation has its own setting. |
 | Drift | 95% | 0–150% | How long sideways momentum carries you when you release or countersteer |
 | Top speed | 300 km/h | 60–540 km/h | Caps the surfer’s speed and scales acceleration toward the limit |
+| Glide in turns | On | Off or on | Halves the speed loss from drag while steering on water without accelerating or braking. Turn it off for the original handling. |
+| Charge jump | On | Off or on | Hold Space or Jump to squat. Release to push down against the water. Turn this off to restore the instant jump. |
+| Tap height | 0.15 m | 0.05–0.8 m | Height of a quick hop on flat water |
+| Full jump height | 1.8 m | 0.8–4 m | Height at full charge on flat water |
+| Charge time | 0.6 s | 0.2–2 s | Time needed to reach full power. You can hold it until the right moment. |
+| Max air rotation | 35° | 0–90° | How far the nose can turn to either side of the flight path when you hold Shift or Lean. |
+| Without Shift (air) | 66.7% | 0–100% | Share of the maximum air rotation available without Shift. The two sliders are independent and both are called Without Lean on touchscreens. |
+| Rotation speed | 100% | 10–300% | How quickly the board rotates and changes direction in the air |
+| Air steering | 100% | 0–600% | Scales the sideways force and extra aerodynamic drag from twisting the board. At 0% you can still set up a landing |
+| Dive boost | 100% | 0–600% | Adds 0–6 g of downward acceleration while diving. The panel shows the total in m/s² |
 | Rider + board mass | 85 kg | 35–200 kg | Heavier riders sit deeper and need more force to turn. Gravity in flight stays the same. |
-| Other surfers | 100% | 0–200% | Sets traffic density. Choose 0% to clear the course immediately and practice solo |
-| Starting hearts | 1 | 1 or 3 | Changing this during a ride also sets your current heart count |
+| Bump absorption | 45% | 0–100% | Higher values let the rider bend their knees to absorb small bumps and stay in contact over minor crests |
+| Body hits only | On | Off or on | Board grazes are harmless. Turn this off under **Collisions** to restore the original board clashes. See [Collisions on Coast](#collisions-on-coast). |
+| Shoulder limit | 56 g | 5–200 g | Local load each shoulder can withstand before separating |
+| Hip limit | 72 g | 5–200 g | Local load each hip can withstand before separating |
+| 100% health | Off | Off or on | Start with 100 health points. Harder hits take more. At zero the run ends. Changing modes after launch takes effect on the next ride. |
+| Starting hearts | 1 | 1 or 3 | Available with 100% health off. One heart ends the run on the first wipeout. Choose three for extra lives. After launch, changes apply to your next ride. |
+
+#### Terrain
+
+| Setting | Default | Range | Effect |
+| --- | --- | --- | --- |
 | Course width | 56 m | 20–500 m | Sets the nominal width from beach edge to the moving face and widens the barrel |
 | Along-course wavelength | 105 m | 40–200 m | Stretches the bends and barrel sections along the coast |
+| Barrel speed | 50% | 0–100% | Sets the speed of the chasing foam as a percentage of your chosen top speed, in 5% steps. Set to 0% to turn off the chase |
+| Other surfers | 100% | 0–200% | Sets traffic density. Choose 0% to clear the course immediately and practice solo |
 | Mean crest spacing | 36 m | 8–300 m | Sets the average shoreward gap between large crests at the default wave count |
 | Wave amplitude | 2.5 m | 0–10 m | Sets the base amplitude in 0.1 m steps. Scales the swells and barrel |
 | Crest sharpness | 100% | 0–200% | Varies the shape of the swell and the curl from rounded to pointed |
 | Surface roughness | 100% | 0–300% | Adjusts short chop independently of swell amplitude and crest spacing |
-| Barrel speed | 50% | 0–100% | Sets the speed of the chasing foam as a percentage of your chosen top speed, in 5% steps. Set to 0% to turn off the chase |
 | Water pushback | 100% | 0–200% | Changes how strongly displaced water turns and slows the board. At 0% the rails lose their steering force |
 | Board submersion | 100% | 0–600% | Scales additional compression in turns, troughs and landings. At 0% the board still banks and displaces water under its own weight |
-| Bump absorption | 45% | 0–100% | Higher values let the rider bend their knees to absorb small bumps and stay in contact over minor crests |
 | Simulated particles | 100% | 25–600% | Adjusts the number of water particles that interact with the board from 144 to 3,456 |
-| Visible particles | 100% | 0–600% | Adjusts spray, including droplets in first person, and spindrift independently of water physics |
-| Camera shake | On | Off or on | Adds a small vibration over chop and during hard carves. Turn it off to keep just the natural motion of the ride |
-| Leg tremor | On | Off or on | Makes the knees shake under sustained load while both feet stay on the deck |
-| Max air rotation | 35° | 0–90° | Limits how far the nose can turn to either side of the flight path. Hold Shift or Lean for the full range |
-| Rotation speed | 100% | 10–300% | How quickly the board rotates and changes direction in the air |
-| Air steering | 100% | 0–600% | Scales the sideways force and extra aerodynamic drag from twisting the board. At 0% you can still set up a landing |
-| Dive boost | 100% | 0–600% | Adds 0–6 g of downward acceleration while diving. The panel shows the total in m/s² |
-| Shoulder limit | 56 g | 5–200 g | Local load each shoulder can withstand before separating |
-| Hip limit | 72 g | 5–200 g | Local load each hip can withstand before separating |
 
 For flat water, set **Wave amplitude** and **Surface roughness** to zero. At zero amplitude you can still add short ripples with roughness. Older saves with amplitudes above 10 m load at 10 m. The faces you encounter can vary in height as different swells overlap.
 
 #### Wave mix
 
-Select **Wave mix** or **Tune small, medium & large waves**. The live preview shows each size in isolation, including the wave profile, approximate crest spacing and angle seen from above. Each size has seven controls. **Reset this size** restores just that group.
+Select **Wave mix** or choose **Tune small, medium & large waves** under **Terrain**. The live preview shows each size in isolation, including the wave profile, approximate crest spacing and angle seen from above. Each size has seven controls. **Reset this size** restores just that group.
 
 | Setting | Default | Range | Effect |
 | --- | --- | --- | --- |
@@ -101,23 +115,62 @@ Select **Wave mix** or **Tune small, medium & large waves**. The live preview sh
 | Wave height | 100% | 0–250% | Scales this size’s contribution to the combined swell |
 | Crest length | 100% | 25–300% | Sets how far a ridge extends along the coast before fading |
 | Travel speed | 100% | 0–300% | Changes how fast this set travels toward shore. Set to 0% to stop its motion |
-| Peak sharpness | 100% | 0–200% | Adjusts this size’s crest shape relative to the overall sharpness on Ride |
+| Peak sharpness | 100% | 0–200% | Adjusts this size’s crest shape relative to Crest sharpness on Terrain |
 
 Try doubling **Wave count** for large waves. At the default 36 m spacing, their average gap falls to about 18 m. Individual gaps still vary. To isolate the recurring barrel, turn off all three sizes and set roughness to zero while keeping amplitude at 2.5 m.
 
+#### Visuals
+
+Set **Hit slow motion** to 0 for normal speed while keeping the camera move. Turn off both **Follow hit rider** and **Impact camera** to keep your usual view as well. You can still record the strike for later. To change replay recording for High Seas, select Coast and open **Settings → Visuals** before switching tracks.
+
+| Setting | Default | Range | Effect |
+| --- | --- | --- | --- |
+| Wipeout replay | On | Off or on | Keep the latest impact for [replay](#replays) on either track. Turning this off clears the current clip. |
+| Follow hit rider | On | Off or on | Briefly widen the chase view to show you and the other surfer together in slow motion. Takes priority over Impact camera. |
+| Impact camera | On | Off or on | When Follow hit rider is off, slow the action briefly and pull back the chase camera. In first person you keep your own view. |
+| Show jump meter | On | Off or on | Show the charge and water contact while you squat. Turn it off to judge depth from the rider’s stance. |
+| Hit slow motion | 0.8 s | 0–2 s | Maximum duration after you knock another surfer off. Speed returns as the camera settles, sooner if the riders separate. At 0 the camera still moves. |
+| Camera shake | On | Off or on | Adds a small vibration over chop and during hard carves. Turn it off to keep just the natural motion of the ride |
+| Leg tremor | On | Off or on | Makes the knees shake under sustained load while both feet stay on the deck |
+| Cartoon gore | On | Off or on | Show stylized blood, limb separation and organs. Turn this off for intact falls and water spray, including when you revisit an existing clip. Damage stays the same either way. |
+| Visible particles | 100% | 0–600% | Adjusts spray, including droplets in first person, and spindrift independently of water physics |
+
+#### Camera
+
+Press **G** and choose **Camera**. Drag the frozen preview to orbit or scroll over it to zoom. **Chase** follows your board, **Hit shot** frames a strike on another surfer, and **Replay** sets the opening view when you review an impact. The last two previews use a nearby stand-in so you can try them before a collision. Each view has its own settings and reset button. These adjustments apply only to Coast. Extreme close-ups can pull back to keep the rider in view, and a passing wave can lift the camera.
+
+The table gives the default followed by the available range. Chase and Hit shot angles are relative to the usual camera position. Adjust **Distance** to move the camera closer or farther away. **Zoom** changes how much of the scene fits in the frame.
+
+| Control | Chase | Hit shot | Replay |
+| --- | --- | --- | --- |
+| Horizontal angle | 0° (−90° to 90°) | 0° (−90° to 90°) | 77° (−180° to 180°) |
+| Elevation | 0° (−15° to 55°) | 0° (−15° to 55°) | 16° (−5° to 85°) |
+| Distance | 100% (55–175%) | 100% (55–175%) | — |
+| Zoom | 100% (65–160%) | 100% (65–160%) | 100% (65–160%) |
+
 ### Carving, flight and landing
 
-Hold left or right to roll the board onto its inside edge, called the rail. The more rail you sink, the harder the water pushes back. Hold Shift (Lean on touchscreens) to dig in deeper and carve a tighter arc at the cost of speed. Both turns reach the same maximum angle.
+Hold left or right to roll the board onto its inside edge, called the rail. The more rail you sink, the harder the water pushes back. Hold Shift (Lean on touchscreens) to dig in deeper and use the full steering range. The default water limit is 23.3° normally and 35° with Shift. Release Shift mid-turn to ease back into the normal range.
+
+In **Athlete → Turning & speed**, set **Without Shift** to choose your normal share of the steering angle. Choose 100% to restore the previous water steering range. Yellow shows the normal range and violet shows the extra range with Shift. **Shift boost** controls how deeply the board leans into the water. **Board lean** shows the target roll (27.5° normally and 37.2° with Shift by default).
+
+With **Glide in turns** on, release **Up** or **W** while steering to carry more speed across a face. Slopes, whitewater, braking, straight-line coasting and airborne steering still work as usual.
 
 You can catch air without pressing Jump. Approach a crest at speed and the board will leave the water as the face drops away. A fast diagonal carve across the swells gives you more lift than riding along them. Grip fades as the rails and fins leave the water. A level board clears flat water at about 20 cm. A low tail or tilted rail can stay in contact for longer.
 
 Both a natural launch and a deliberate jump start at the board’s current depth. A sinking board carries downward motion into the launch. A rebounding board carries upward motion. The board must rise through the remaining water before airtime begins. If the water catches up first, you continue surfing without a landing bonus.
 
-Steer in the air to twist your torso and point the nose toward your landing. Hold **Shift** for a deeper lean and a bigger twist. You can reverse the twist before touchdown. The air angle is measured from your direction of travel, so even at the steering limit you can still twist the board. In first person the view compresses very large angles to keep the nose visible. Air resistance bends the flight path slightly, especially at high speed. As the fins and rail catch, water pressure turns you much harder. A hard landing pushes the deck deeper and throws a wider fan of spray.
+Steer in the air to twist your torso and point the nose toward your landing. By default, you can turn about 23° normally and 35° with **Shift** or **Lean**. Set **Without Shift** under **Athlete → In the air** to change the normal rotation range. For example, 50% with a 60° maximum gives you 30° normally and 60° with Shift. Release it to ease back, or steer the other way before touchdown. Your takeoff direction carries through the jump. The air angle is measured from your direction of travel, so even at the steering limit you can still twist the board. In first person the view compresses very large angles to keep the nose visible. Air resistance bends the flight path slightly, especially at high speed. As the fins and rail catch, water pressure turns you much harder. A hard landing pushes the deck deeper and throws a wider fan of spray.
 
 For a clear comparison, set **Other surfers** to 0% and try the same turn at 85 kg and 150 kg. Increase **Board submersion** to exaggerate the dip under load. Press **C** for first person. The view goes underwater when the rider’s eyes cross the moving waterline. **Visible particles** controls how much spray reaches the view. Reduce it first if the frame rate drops.
 
-A fresh press of **Up**, **W** or **Tuck** briefly loads the board. Time it just before a crest to absorb a small rise. Holding the button keeps your speed up, and the pressure fades as you settle into your crouch. **Space** or **Jump** still lets you hop deliberately.
+A fresh press of **Up**, **W** or **Tuck** briefly loads the board. Time it just before a crest to absorb a small rise. Holding the button keeps your speed up, and the pressure fades as you settle into your crouch. For a small hop, tap **Space** or **Jump**. Hold to squat, then release to launch. Short presses stay close to the tap height, with more lift near full charge.
+
+Watch the rider’s hips and knees. They drop progressively as you hold Space, even in a full tuck, a hard turn or midair. On release, the legs extend and drive the board down. A quick tap reaches about 4.5 cm and a full squat reaches about 24.5 cm. The game samples nine points under the board, so a low rail can still push against the wave when the rest of the board is clear.
+
+The optional meter shows **Jump** for full contact, **Skim** for partial lift and **Squat** when there’s no push available. At 10 cm above flat water, a full squat can deliver about half the usual upward impulse. If you’re falling fast, that might only slow your descent.
+
+If you release in midair with no water to push against, your feet kick the board slightly down and back, then draw it under you again. A longer hold makes the kick more visible. It adds no lift and leaves your flight path unchanged. A deliberate jump uses up the push until you land. Hold through landing to prepare another jump. Pausing cancels the hold.
 
 **Dive in midair** with a fresh press of **Up**, **W** or **Tuck**. If you held it over the crest, release and press again. At the default 100% boost, holding the button doubles downward acceleration to 19.62 m/s². At 600% the total is 68.67 m/s². Release to return to 9.81 m/s². Set boost to 0% to disable diving.
 
@@ -127,15 +180,31 @@ Watch the rail and your feet as you cut across a wave. A loaded turn or hard lan
 
 ### Collisions on Coast
 
-What touches first determines the outcome.
+**Body hits only** is on by default under **G → Athlete → Collisions**. During a pass, another surfer can knock you off if their board hits your body or your torsos collide. The game checks the raised nose, tail and tilted rails throughout the encounter. Your board can reach another surfer while you’re still more than a metre apart.
 
-- If your board strikes another surfer’s body first, the cut is confined to the part it hits. You keep riding. A board-to-board clash follows the usual collision rules and can knock you off.
-- A glancing hit can send you tumbling. You lose speed and your close-pass streak but keep your hearts. A direct hit normally costs one heart.
-- If an isolated arm impact breaks a shoulder joint, you can keep riding without that arm until the next full respawn. A body-first impact of **75 g or more** ends the run regardless of remaining hearts.
+- **The boards graze.** You keep riding with no damage or interruption to a charged jump. A tail can still catch a shin a moment later.
+- **You land on their board.** A downward strike with your board’s underside can kick their board out from under them. They tumble into the water intact. You feel the recoil and keep surfing.
+- **Your board catches the rider.** The edge cuts the body part it reaches and knocks the rider away. You stay on the board and feel the recoil. Its direction and strength depend on your relative motion, the angle of contact and how much mass takes the hit.
+- **Their board catches you.** A cut through your leg, torso or head ends the run immediately, even at full health. An isolated arm hit can leave you riding with an injured shoulder.
+- **Your torsos collide.** You wipe out. A torso collision or a body-first hit against a board at **75 g or more** ends the run in either health mode.
+- **Your arms touch.** Each shoulder takes its own load. A light brush lets both riders carry on. If the load exceeds the **Shoulder limit**, either or both riders can lose an arm and keep surfing.
+- **You clear the rider.** A clean jump carries you past without a collision. Watch the tail as you land.
 
-During a fall the rider and board carry their momentum into the water. The impact panel shows the initial hit and the peak load at each shoulder and hip. Bars track current load against the selected limits. An × marks a separation. These are arcade values. Stylized blood appears only where a separation occurs and lingers longer in the water after a fatal hit.
+An arm injury alone costs no heart. In **100% health** mode, losing an arm costs 25–50 points at the moment of injury. You can keep riding as long as you have health left. With **Cartoon gore** on, the injured shoulder keeps bleeding as you surf until you fully recover. The bleeding costs no additional health.
 
-With hearts left, you recover automatically in your chosen view. At zero hearts the results fade in 3.25 seconds after impact while the scene keeps moving. Press **R** to retry or **T** to return to track selection.
+Turn **Body hits only** off to restore the original clashes. In that mode, even board-to-board contact can cause a wipeout and cost a heart or health points.
+
+When your board knocks another surfer off, **Follow hit rider** pulls back slightly to show the impact in slow motion. It keeps your board in view as the other rider falls behind. In first person, it briefly switches to chase view and then returns. Turn it off under **Visuals** to stay in your chosen view. If another board ends your ride, the on-screen message identifies the leg, torso or head hit.
+
+During a fall the rider and board carry their momentum into the water. The impact panel shows the initial hit and the peak load at each shoulder and hip. Bars track current load against the selected limits. An × marks a separation. These are arcade values.
+
+Your falling body and loose limbs can still hit another surfer. A graze nudges them aside. A hard hit can knock them off their board, even after the results appear. These collisions leave your score, hearts and health alone.
+
+A fast water entry throws spray in the direction of travel and leaves a patch of foam on the moving wave. The effect also appears in replay and works with **Cartoon gore** off. **Visible particles** controls airborne spray. At 0% the foam remains. With **Cartoon gore** on, a joint that breaks on water entry also produces a splash of blood and a stain at the surface, even if the wave initially knocked you over without injury.
+
+With **Cartoon gore** on, a hard impact stains the rider and board. Blood spreads through the water and lingers around the body on the results screen. After a fatal hit, the game keeps measuring the forces on the body. A hard landing or another collision can break more joints. Severe torso injuries can release a stylized heart, liver and intestines that tumble and float before sinking. Turn off **Cartoon gore** under **Visuals** to keep the rider intact and hide these effects.
+
+By default the first wipeout ends the run. With three starting hearts, you recover automatically while you have hearts left. With **100% health**, the bar under the score shows how much you have left. A glancing fall costs 4–18 points and a direct clash costs 15–95. The damage carries over when you get back on the board. A fatal hit or reaching zero ends the run immediately. The results fade in 3.25 seconds after impact while the scene keeps moving. Press **R** to retry or **T** to return to track selection.
 
 ### High Seas
 
@@ -145,18 +214,41 @@ Hold the throttle down a falling face. Release as the sea lifts the bow toward a
 
 High Seas always starts with three hearts. Each boat collision costs one heart and gives you a brief recovery period. Losing your last heart ends the run.
 
+### Replays
+
+On either track, press **V** after an impact, choose **Replay last impact** from Pause or select **Watch replay** on the results screen. You can review a board strike even if you stayed on your feet. The live ride stops while you watch. Press **V** or **Escape** to return to Pause or your results.
+
+Playback starts just before the main impact and holds briefly there. A marker shows where the contact occurred. On Coast, the caption names the parts that met and shows the impact load. For a board kick, the reading is the load on the loose board. An arm injury shows the shoulder load. If the break caught you, the replay shows the wave hitting your legs. On High Seas, the marker estimates the midpoint between the hulls.
+
+When a board graze leads to a hit, the same clip shows both moments. A separate turquoise marker identifies the harmless graze. Orange marks show later collisions and joint failures. Use **N** to cycle through events and **I** to return to the main impact.
+
+| Replay action | Controls |
+| --- | --- |
+| Play or pause | **Space**, **P** or the play button |
+| Inspect the main impact | **I** or **Impact** |
+| Inspect the next graze, collision or joint failure | **N** or **Next event** |
+| Step one recorded frame | Left or right arrow, or the frame buttons |
+| Seek | Drag the timeline, or use **Home** and **End** to reach either end |
+| Change speed | Choose ⅛×, ¼× (default), ½× or 1× |
+| Change angle | Press **C** to cycle through **Side**, **Chase**, **Overhead** and **Reverse**, or select a view |
+| Move the camera | Drag the scene to orbit and scroll to zoom |
+
+The game keeps one sequence in memory. It includes up to 3.5 seconds before contact and 1.65 seconds afterward, extended to 3.5 seconds after a fatal Coast hit as the scene plays out. The same clip includes any later joint failures and collisions during that window. A final boat collision ends at contact. A new riding impact replaces the clip. Restarting, returning to track selection, reloading the page or turning off **Wipeout replay** clears it.
+
 ### Controls
 
 | Action | Keyboard |
 | --- | --- |
 | Start ride | Enter |
 | Steer | Left and right arrows or A and D |
-| Lean deeper on Coast / carve harder on High Seas | Shift while steering |
+| Full steering range on Coast / carve harder on High Seas | Shift while steering |
 | Tuck or drive, press again in the air to dive | Up arrow or W |
 | Brake | Down arrow or S |
-| Jump | Space |
+| Jump on Coast | Tap Space to hop, or hold and release for a higher jump. Release out of reach of the water for a midair kick. |
+| Jump on High Seas | Press Space |
 | Switch first-person and chase view | C |
 | Pause and resume | P or Escape |
+| Replay the latest impact or leave replay | V |
 | Restart or retry | R |
 | Return to track selection | T |
 | Controls | H |
@@ -164,11 +256,11 @@ High Seas always starts with three hearts. Each boat collision costs one heart a
 | Sound | M |
 | Full screen where supported | F |
 
-On touchscreens use the left pad for steering and the right pad for lean, brake, jump and throttle. The camera, pause and sound controls sit at the top. On a keyboard, use the left and right arrows to change tracks before starting.
+On touchscreens use the left pad for steering and the right pad for lean, brake, jump and throttle. The camera, pause and sound controls sit at the top. On a keyboard, use the left and right arrows to change tracks before starting. During a ride, use Tab to focus a toolbar button and Enter to activate it. Space still jumps. Press H from Pause to review the controls, then Escape to return to Pause.
 
 ## Tests
 
-Run the simulation tests from the project root with Node.js 22.12 or later.
+Run the simulation, replay and personal best tests from the project root with Node.js 22.12 or later.
 
 ```sh
 node test.mjs
@@ -178,14 +270,17 @@ node test.mjs
 
 - `dist/settings.js` defines Coast ranges, defaults and wave parameters. `dist/preview.js` draws the Wave mix preview using the same crest profile as the game.
 - `dist/contact.js` checks the swept board and rider against other surfers and estimates the location, direction and magnitude of an impact.
-- `dist/ragdoll.js` advances the board and eleven body segments at 240 Hz. It resolves impulses against the selected joint limits and simulates gravity, drag and buoyancy. `dist/breakaway.js` and `dist/impact.js` draw the fall, droplets and splashes.
+- `dist/arm.js` resolves the other surfer’s shoulder injury and updates their visible arms. `dist/bleeding.js` uses recorded shoulder positions to draw the continuing spray in live play and replay.
+- `dist/ragdoll.js` advances the board and eleven body segments at 240 Hz. It resolves impulses against the selected joint limits and simulates gravity, drag and buoyancy. On a board strike, the falling surfer and the player exchange momentum over the same 75 ms contact interval. `dist/breakaway.js` and `dist/impact.js` draw the fall, droplets and splashes.
 - `dist/water.js` defines swells, the moving barrel, the fast line, foam and offshore wave height. Pure scalar functions here are also used to build the GLSL surface. Keep their names and floating-point literals intact.
 - `dist/parcels.js` simulates the local water under the board and returns the reaction from each contact.
 - `dist/ride.js` integrates the resulting acceleration, speed and immersion, samples the water, handles jumps and landings, spawns traffic and scores near misses. Positions are in meters and speeds in meters per second.
-- `dist/ocean.js` draws the water, folding lip, whitecaps and sky. `dist/render.js` handles cameras, scene lighting, adaptive pixel density, wakes and spray.
+- `dist/ocean.js` draws the water, folding lip, whitecaps and sky. `dist/render.js` handles cameras, scene lighting, adaptive pixel density, wakes and spray. `dist/splash.js` draws water entries from the same time-stamped events during a ride and in replay.
 - `dist/models.js`, `dist/pov.js` and `dist/scenery.js` build the riders, vehicles, cockpit, coastline, birds and ships.
 - `dist/lens.js` adds the wash, droplets and bubbles at the first-person waterline.
-- `dist/main.js` handles input, persistence and menus. `dist/sound.js` synthesizes the surf, wind, engine and cues in Web Audio.
+- `dist/replay.js` keeps a short history of the ride and reconstructs the recorded scene without advancing the live simulation. `dist/review.js` handles playback, frame stepping and camera controls.
+- `dist/follow.js` controls the slow-motion camera after a strike. `dist/stains.js` draws blood on the moving rider and board. `dist/organs.js` builds the small meshes released by torso injuries.
+- `dist/main.js` handles input, preferences and menus. `dist/records.js` stores personal bests for each track. `dist/sound.js` synthesizes the surf, wind, engine and cues in Web Audio.
 
 Coast models the swell as a continuous surface. A patch of 576 water particles at 100% moves through the board’s path. Increasing resolution divides the same area among more particles so the total water mass stays consistent. Nine samples under the hull and one at each of the three fin tips track the moving water. The banked underside and fins displace particles where they still touch. The opposite impulse turns the board, slows it and helps support its weight. The combined mass of the rider and board defaults to 85 kg. It affects draft, inertia, and the response to landing. A damped buoyancy model brings the board back up after a carve. The bright flecks of foam follow the disturbed particles. Airborne spray is a separate visual effect. The takeoff calculation samples the moving water ahead of and behind the board. When following the wave would require the surface to pull the rider down, the board carries its approach velocity into free flight under gravity. The board can yaw relative to that velocity. Aerodynamic drag depends on the square of the speed and how far the board has turned. The game softens very steep launches at arcade speeds and rounds the course boundaries. These approximations keep the interaction local and fast. Local records are specific to the browser and the page origin, so the standalone edition and hosted edition can have different scores.
 
