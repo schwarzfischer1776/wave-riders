@@ -299,13 +299,13 @@ function cockpit(parent){
 // so the submerged rail and reaching hand disappear before the eyes dip.
 function waterline(mesh,source,offset=v()){
   const curve={value:new T.Vector4()},shape={value:new T.Vector4()},clock={value:new T.Vector2()};
-  const uBands={value:new Float32Array(28)};
+  const uBands={value:new Float32Array(32)};
   const material=mesh.material=paint.clone();
   material.transparent=true;mesh.renderOrder=4;
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{boneWorld:{value:source.matrixWorld},offset:{value:offset},
       curve,shape,uBands,swimTime:clock});
-    shader.vertexShader=sharedGLSL+`
+    shader.vertexShader=sharedGLSL.replace(/uBands\[28\]/g,'0.0')+`
       uniform mat4 boneWorld;
       uniform vec3 offset;
       uniform vec4 curve,shape;

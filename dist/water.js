@@ -2,7 +2,7 @@
 // These scalar functions are shared by contacts, traffic and the vertex shader.
 import {coastOptions,waveParameters} from './settings.js';
 const defaultBands=waveParameters(coastOptions());
-const {sin,cos,abs,min,max,sqrt,floor}=Math;
+const {sin,cos,abs,min,max,sqrt,floor,pow}=Math;
 export function sat(a){return min(1.0,max(0.0,a))}
 function ramp(lo,hi,x){const f=sat((x-lo)/(hi-lo));return f*f*(3.0-2.0*f)}
 // During each breaking section the face peels obliquely toward the
@@ -59,6 +59,7 @@ export function lipAngle(s,t,uBands=defaultBands){
   return 0.48*coastFront(s,t)+breakAt(s,t)*(3.14+0.18*sin(s*0.064-0.82*t)+0.09*cos(s*0.11+t)+0.39*closure(s,t,uBands))
 }
 export function lipReach(s,t,uBands=defaultBands){
+  if(uBands[28]>0.0)return curlX(lipThrow(s,t,uBands));
   return 4.4+4.4*(cos(lipAngle(s,t,uBands))-1.0)*tubeSpan(s,t,uBands)
 }
 export function bankRise(d){
@@ -71,10 +72,54 @@ export function washCentre(s,t,uBands=defaultBands){
 export function brokenFoam(d,s,t,uBands=defaultBands){
   return washout(s,t,uBands)*(1.0-ramp(3.2,5.6,abs(d-washCentre(s,t,uBands))))
 }
+// Realistic surf. The same functions move the rider and draw the wave.
+// uBands[28] is the height from trough to crest in units of the swell
+// amplitude. Zero selects the classic course and skips all of this.
+export function spent(s,t,uBands=defaultBands){
+  return closure(s,t,uBands)*coastFront(s,t)
+}
+export function hollowness(s,t,uBands=defaultBands){
+  return breakAt(s,t)*(1.0-spent(s,t,uBands))
+}
+// The wave stays a green shoulder between two hollow sections and drops
+// to a rolling bore once its energy is spent.
+export function surfHeight(s,t,uBands=defaultBands){
+  return uBands[28]*(0.90+0.10*breakAt(s,t))*(1.0-0.55*spent(s,t,uBands))
+    *(1.0+0.085*sin(s*0.049+0.45*t)+0.06*sin(s*0.023-0.31*t))
+}
+// Height across the wave as a share of the crest. The open shoulder is a
+// wall that steepens toward a rounded crest. In a hollow section the bowl
+// follows a quarter ellipse up to the vertical root of the lip. The trough
+// in front of both is drawn down.
+export function surfFace(d,hollow){
+  const u=sat((d+1.8)/6.6);
+  const v=sat((d+1.6)/6.0);
+  const crown=ramp(3.9,5.3,d);
+  const shoulder=pow(u,2.4)*(1.0-crown)+0.97*crown;
+  const bowl=0.66*(1.0-sqrt(max(0.0,1.0-v*v)))+0.28*ramp(4.4,5.05,d);
+  const back=1.0-ramp(5.2,19.0,d);
+  return (shoulder+(bowl-shoulder)*hollow)*back-0.055*ramp(-9.0,-4.0,d)*(1.0-ramp(-2.6,0.4,d))
+}
+// How far the lip has travelled along its arc. It leaves the crest at 0,
+// clears the apex at 1 and meets the trough at 2.
+export function lipThrow(s,t,uBands=defaultBands){
+  const pitch=1.80+0.27*sin(s*0.052-0.62*t)+0.09*sin(s*0.131+0.9*t);
+  return min(2.0,breakAt(s,t)*(pitch+(2.0-pitch)*spent(s,t,uBands)))
+}
+// A quarter ellipse over the bowl, then a ballistic fall from the apex.
+// The root follows the face as the shoulder steepens into the bowl.
+export function curlX(p){
+  return p<1.0?4.4-1.9*(1.0-cos(1.570796*p)):2.5-3.1*(p-1.0)
+}
+export function curlY(p,hollow){
+  const root=surfFace(4.4,hollow);
+  const apex=1.01-0.08*hollow;
+  return p<1.0?root+(apex-root)*sin(1.570796*p):apex*(1.0-(p-1.0)*(p-1.0))
+}
 // The smooth pocket under the curl drifts across the face. Keep the
 // challenge in board widths, independent of how wide the beach is.
-export function lineX(s,t,lateral){
-  return axis(s,t)*lateral+0.16+0.86*sin(s*0.045+0.28*t-0.12)+0.40*sin(s*0.076-0.36*t+1.65)
+export function lineX(s,t,lateral,uBands=defaultBands){
+  return (axis(s,t)+1.25*min(1.0,uBands[28]))*lateral+0.16+0.86*sin(s*0.045+0.28*t-0.12)+0.40*sin(s*0.076-0.36*t+1.65)
 }
 export function lineRadius(s,t){
   return 1.36+0.23*sin(s*0.043-0.48*t)-0.12*breakAt(s,t)
@@ -150,6 +195,7 @@ export function swell(x,s,t,sharpness=1,frequency=1,height=1.25,rate=1,uBands=de
 }
 export function shore(x,s,t,sharpness=1,frequency=1,height=1.25,rate=1,uBands=defaultBands){
   const d=x-axis(s,t);
+  if(uBands[28]>0.0)return swell(x,s,t,sharpness,frequency,height,rate,uBands)+surfHeight(s,t,uBands)*surfFace(d,hollowness(s,t,uBands));
   return swell(x,s,t,sharpness,frequency,height,rate,uBands)+wall(s,t,height,uBands)*bankRise(d)
 }
 // Short wind waves travel independently of the large sets, in world
@@ -195,14 +241,16 @@ export function foamAt(x,s,t,edge,frequency=1,rate=1,height=1.25,uBands=defaultB
   const scatter=0.74+0.26*sin(s*0.12+0.38*x-1.31*t);
   const whitecaps=sat(uBands[19])*coastSet(phase,s*uBands[20],tl)
     *ramp(0.77,0.998,profile(sin(phase+0.14),uBands[18]))*ramp(4.4,6.9,-d)*scatter;
-  const white=(1.0-ramp(0.32,1.38,abs(lip)))*ramp(0.80,0.99,b);
+  // Realistic lips can hang clear of the trough. Only a landed one churns.
+  const landed=uBands[28]>0.0?ramp(1.80,1.97,lipThrow(s,t,uBands)):1.0;
+  const white=(1.0-ramp(0.32,1.38,abs(lip)))*ramp(0.80,0.99,b)*landed;
   const breaking=max(max(white,whitecaps),max(brokenFoam(d,s,t,uBands),coastFront(s,t)*ramp(3.18,4.76,d)));
   return max(breaking*washScale(height),1.0-ramp(edge-0.18,edge+3.1,x))
 }
 // Only pure, named mathematical expressions are translated. No dynamic JS evaluation.
-// JavaScript receives the active mix per ride. In GLSL the same 28
+// JavaScript receives the active mix per ride. In GLSL the same 32
 // floats are a uniform array shared by the water, hands and fallen rider.
-export const sharedGLSL='uniform float uBands[28];\n'+[sat,ramp,breakPhase,axis,barrelCycle,barrelPhase,coastFront,breakAt,breakDistance,closure,washout,tubeSpan,detailScale,wall,lipAngle,lipReach,bankRise,washCentre,brokenFoam,lineX,lineRadius,linePower,crestShape,crest,profile,waveCrest,wavePhase,coastSet,train,swell,shore,chop,lipDrop,stormPhase,stormSet,storm,washScale,foamAt].map(fn=>
+export const sharedGLSL='uniform float uBands[32];\n'+[sat,ramp,breakPhase,axis,barrelCycle,barrelPhase,coastFront,breakAt,breakDistance,closure,washout,tubeSpan,detailScale,wall,spent,hollowness,surfHeight,surfFace,lipThrow,curlX,curlY,lipAngle,lipReach,bankRise,washCentre,brokenFoam,lineX,lineRadius,linePower,crestShape,crest,profile,waveCrest,wavePhase,coastSet,train,swell,shore,chop,lipDrop,stormPhase,stormSet,storm,washScale,foamAt].map(fn=>
   fn.toString().replace(/,uBands(?:=defaultBands)?(?=\))/g,'').replace(/function (\w+)\((.+?)\)/,(_,name,params)=>'float '+name+'('+params.split(',').map(p=>'float '+p.split('=')[0]).join(',')+')')
     .replace(/\bconst /g,'float ').replace(/([^;}\s])\s*\}/g,'$1;\n}')
 ).join('\n');

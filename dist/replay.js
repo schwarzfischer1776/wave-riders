@@ -42,7 +42,7 @@ export function replayEvents(clip){
 function snapshotBody(fall,models,id,r){
  let model=models.get(fall.joints);
  if(!model){
-   model=copyFall(fall);models.set(fall.joints,model);
+   model=copyFall(fall);models.set(fall.joints,model);model.group.userData.id=id;
    if(r)model.info=fallInfo(r);
  }
  if(model.events?.length!==fall.events.length)model.events=fall.events.slice();
@@ -102,7 +102,7 @@ export class ReplayBuffer{
    }
    for(const hit of r.strikes)a.bodies.push(snapshotBody(hit.fall,this.models,hit.id,hit));
    if(r.goreEnabled!==false)for(const loss of r.armLosses){
-     const body=snapshotBody(loss.fall,this.models,'arm');
+     const body=snapshotBody(loss.fall,this.models,'arm');body.model.group.userData.owner=loss.npc?loss.id:0;
      a.bodies.push(body);
      // Keep the measured contact, never the live debris or its solver.
      if(loss.contact?.boardArm||loss.contact?.bodyArm){

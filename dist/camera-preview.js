@@ -1,14 +1,14 @@
 import {World} from './render.js';
 import {Ride} from './ride.js';
 import {ReplayView,replayCamera} from './replay.js';
-import {sliders,coastDefaults} from './settings.js';
+import {sliders,coastDefaults,realisticDefaults} from './settings.js';
 import {advanceShot,shotDuration} from './follow.js';
 
 // Give every preview the same approach, regardless of the live course,
 // loadout, or replay. Only camera settings carry across. Fixed steps
 // keep the board landing on the same rail on every display.
 export function shotDemo(draft,fall=false,pov=false){
- const ride=new Ride(false,()=>{},112,{crowd:0,amplitudeM:1.5,roughness:10,width:100,barrelSpeed:0,shake:0});
+ const ride=new Ride(false,()=>{},112,{crowd:0,amplitudeM:1.5,roughness:10,width:100,barrelSpeed:0,shake:0,realistic:draft.realistic});
  for(const {camera,key} of sliders)if(camera)ride.options[key]=draft[key];
  ride.goreEnabled=false;ride.speed=18;
  ride.traffic=[{id:1,skin:1,x:ride.x+(fall?-.17:.38),s:fall?3.86:3.3,yaw:0,v:11,deflect:0}];
@@ -26,16 +26,24 @@ export function shotDemo(draft,fall=false,pov=false){
 
 // Reuse one small renderer across settings visits. Never orbit the live
 // camera or advance the ride, a strike, or a recorded replay while editing.
-let world;
+let world,building;
 function cameraPreview(ride,host,draft){
- let sample,view;
+ let sample,view,shape;
  return (profile,wide)=>{
    if(!world){
      world=new World(document.createElement('canvas'));
      world.renderer.setPixelRatio(1);
    }
-   if(!sample){
-     const base=ride?.crashAge<0?ride:new Ride(false,()=>{},112,{...draft,crowd:0});
+   // The realistic look takes a moment to build. Come back when it is there.
+   if(draft.realistic&&!world.ready(false)){
+     host.textContent='Building the ocean';
+     return building??=world.warm(false,draft,ms=>new Promise(ok=>setTimeout(ok,ms))).finally(()=>building=null);
+   }
+   world.setLook(draft.realistic?'realistic':'classic');
+   // The two looks break different waves. Never show one on the other.
+   if(!sample||shape!==!!draft.realistic){
+     shape=!!draft.realistic;
+     const base=ride?.crashAge<0&&!!ride.options.realistic===shape?ride:new Ride(false,()=>{},112,{...draft,crowd:0});
      sample=Object.assign(Object.create(base),{options:draft,traffic:[],strikes:[],armLosses:[],
        entries:[],goreEnabled:false,water:{particles:[]}});
    }
@@ -103,7 +111,7 @@ export function bindCamera(ride,draft,options,sync){
  const $=id=>document.getElementById(id);
  const pad=$('cameraScene'),draw=cameraPreview(ride,pad,draft);
  const play=$('shot-play'),fall=$('fall-play'),progress=$('shot-progress'),rate=$('shot-rate');
- let profile='cam',drag=null,failed=false,motion=true,frame=0;
+ let profile='cam',drag=null,failed=false,motion=true,frame=0,later;
  function section(useMotion){
    motion=useMotion;
    $('shot-motion').setAttribute('aria-pressed',motion);
@@ -129,7 +137,8 @@ export function bindCamera(ride,draft,options,sync){
    preview();
  };
  $('reset-camera').onclick=()=>{
-   for(const key of controls(profile))draft[key]=coastDefaults[key];
+   const base=draft.realistic?realisticDefaults:coastDefaults;
+   for(const key of controls(profile))draft[key]=base[key];
    sync();
  };
  function move(suffix,value){
@@ -166,6 +175,7 @@ export function bindCamera(ride,draft,options,sync){
    pad.textContent='Preview unavailable. You can still adjust the sliders.';
  }
  function animate(button){
+   if(later)return;
    if(button.classList.contains('playing')){preview();return}
    stop();
    const pov=profile==='pov',follow=$('cfg-follow-rider').checked,wide=$('cfg-impact-camera').checked;
@@ -191,7 +201,7 @@ export function bindCamera(ride,draft,options,sync){
  play.onclick=()=>animate(play);fall.onclick=()=>animate(fall);
  function preview(){
    stop();
-   if($('panel-camera').hidden)return;
+   if(!pad.isConnected||$('panel-camera').hidden)return;
    progress.value=0;
    const enabled=$('cfg-follow-rider').checked||profile!=='pov'&&$('cfg-impact-camera').checked;
    rate.textContent=(draft.hitSlow&&enabled?draft.hitSpeed:100)+'%';
@@ -201,8 +211,8 @@ export function bindCamera(ride,draft,options,sync){
      :profile==='replay'&&!$('cfg-replay').checked?'Enable Wipeout replay in Visuals to use this view.':'';
    $('cameraNote').textContent=disabled||(profile==='hit'&&motion?
      'Longer easing makes the move gentler. Lower camera movement keeps the view closer to you.':profiles.find(([key])=>key===profile)[2]);
-   if(failed)return;
-   try{draw(profile,!$('cfg-follow-rider').checked&&$('cfg-impact-camera').checked)}
+   if(failed||later)return;
+   try{later=draw(profile,!$('cfg-follow-rider').checked&&$('cfg-impact-camera').checked)?.then(()=>{later=null;preview()},unavailable)}
    catch(err){unavailable(err)}
  }
  return preview;

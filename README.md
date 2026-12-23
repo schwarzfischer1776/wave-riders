@@ -39,6 +39,16 @@ Refresh the page after editing a source file. Press **Ctrl+C** in the server ter
 
 ## How to play
 
+### Choose a look
+
+Pick **Classic** or **Realistic** below the tracks, or press the up and down arrows on the title screen. The controls, rules and scoring are the same in both.
+
+**Classic** is the painted sunset. **Realistic** draws the ride in daylight with a rendered sky, green cliffs, translucent water, and foam and spray that react to your board. On Coast it also breaks a different wave: a smooth wall about 10 m high at the default swell, with a lip that throws clear of the face. You ride the wave you see, so each look has its own personal best on Coast. High Seas keeps the same waves and the same record.
+
+Both looks share your settings except for the chase camera, which each one remembers separately. You can also switch under **Coast settings → Visuals**. Mid-ride, that saves your score and starts a new ride.
+
+Realistic needs a faster graphics chip. The first start takes a moment while the game prepares the scenery. If a ride can’t hold 60 frames a second, the game lowers the resolution. Safari in Low Power Mode never draws more than 30, so there it keeps the full resolution as long as it holds those. If your browser can’t run Realistic, the game goes back to Classic.
+
 ### Coast
 
 **Coast** starts in the middle of the course with one heart by default. Choose three hearts or **100% health** under **Coast settings → Athlete** before you launch. Head right to find the first barrel or ride the swells closer to the beach. Choose **Start ride** or press **Enter** to get ready. The board glides slowly forward until you steer, press **Up** or **W**, jump, or tap the water. Distance, points, collisions and the barrel chase begin with your first input. **R** takes you back to the center for another glide.
@@ -130,6 +140,7 @@ Choose **Tune hit shot & slow motion** to adjust the timing and try a sample hit
 
 | Setting | Default | Range | Effect |
 | --- | --- | --- | --- |
+| Look | Classic | Classic or Realistic | [Choose a look](#choose-a-look) without returning to the title screen. |
 | Wipeout replay | On | Off or on | Keep the latest impact for [replay](#replays) on either track. Turning this off clears the current clip. |
 | Follow hit rider | On | Off or on | Briefly widen the chase view to show you and the other surfer together in slow motion. Takes priority over Impact camera. |
 | Impact camera | On | Off or on | When Follow hit rider is off, slow the action briefly and pull back the chase camera. In first person you keep your own view. |
@@ -176,6 +187,8 @@ The table gives the default followed by the available range. Chase and Hit shot 
 | Elevation | −9° (−15° to 55°) | −9° (−15° to 55°) | 6° (−5° to 85°) |
 | Distance | 114% (55–175%) | 127% (55–175%) | — |
 | Zoom | 114% (65–160%) | 115% (65–160%) | 100% (65–160%) |
+
+In Realistic the chase view starts at −7° elevation, 165% distance and 100% zoom, so the whole wave fits in the picture.
 
 ### Carving, flight and landing
 
@@ -297,6 +310,7 @@ The game keeps one sequence in memory. It includes up to 3.5 seconds before cont
 | Replay the latest impact or leave replay | V |
 | Restart or retry | R |
 | Return to track selection | T |
+| Change the look on the title screen | Up and down arrows |
 | Controls | H |
 | Coast settings | G |
 | Sound | M |
@@ -327,9 +341,15 @@ node test.mjs
 - `dist/lens.js` draws face spray, lingering droplets and the wash at the waterline in first person and POV replay.
 - `dist/replay.js` keeps a short history of the ride and reconstructs the recorded scene without advancing the live simulation. `dist/review.js` handles playback, frame stepping and camera controls.
 - `dist/follow.js` controls the slow-motion camera after a strike. `dist/stains.js` draws blood on the moving rider and board. `dist/organs.js` builds the small meshes released by torso injuries.
-- `dist/main.js` handles input, preferences and menus. `dist/records.js` stores personal bests for each track. `dist/sound.js` synthesizes the surf, wind, engine and cues in Web Audio.
+- `dist/hd.js` builds the Realistic look and draws its frame. `dist/hd-common.js` holds the light, haze and shader functions that all its parts share. `dist/hd-post.js` exposes and grades the finished picture. Start with its `tune` values for brightness, bloom, contrast and motion blur.
+- `dist/hd-ocean.js` draws the sea and the thrown lip as one surface. `dist/hd-fluid.js` simulates the foam and small waves on it, `dist/hd-breaker.js` renders the white water where the lip lands, and `dist/hd-spray.js` moves the drops and mist.
+- `dist/hd-land.js` erodes the cliffs. `dist/hd-terrain.js`, `dist/hd-shore.js`, `dist/hd-forest.js` and `dist/hd-life.js` draw the coast, surf line, trees, gulls and ships. `dist/hd-sky.js` renders the clouds and the light they cast.
+- `dist/hd-craft.js` draws realistic surfers and boats over the poses of the Classic models. `dist/hd-figure.js`, `dist/hd-gear.js`, `dist/hd-boat.js` and `dist/hd-props.js` hold their shapes, `dist/hd-skin.js` and `dist/hd-gore.js` their surfaces. `dist/hd-sculpt.js` has the tools that model bodies and folds of cloth. `dist/hd-fleet.js` draws the boats and the helm on High Seas, and `dist/hd-leash.js` moves the leash.
+- `dist/main.js` handles input, preferences and menus. `dist/pace.js` keeps Realistic at an even frame rate on fast screens. `dist/records.js` stores personal bests for each track. `dist/sound.js` synthesizes the surf, wind, engine and cues in Web Audio.
 
 Coast models the swell as a continuous surface. A patch of water particles moves through the board’s path. The default 575% setting uses 3,312 particles, compared with 576 at 100%. Increasing resolution divides the same area among more particles so the total water mass stays consistent. Nine samples under the hull and one at each of the three fin tips track the moving water. The banked underside and fins displace particles where they still touch. The opposite impulse turns the board, slows it and helps support its weight. The combined mass of the rider and board defaults to 200 kg. It affects draft, inertia, and the response to landing. A damped buoyancy model brings the board back up after a carve. The bright flecks of foam follow the disturbed particles. Airborne spray is a separate visual effect. The takeoff calculation samples the moving water ahead of and behind the board. When following the wave would require the surface to pull the rider down, the board carries its approach velocity into free flight under gravity. The board can yaw relative to that velocity. Aerodynamic drag depends on the square of the speed and how far the board has turned. The game softens very steep launches at arcade speeds and rounds the course boundaries. These approximations keep the interaction local and fast. Local records are specific to the browser and the page origin, so the standalone edition and hosted edition can have different scores.
+
+Realistic changes the shape of the Coast wave, and the board rides that shape. The wave isn’t solved as a fluid. Its profile is fixed and moves down the course, and the lip follows the path of a free fall. Around you, the foam and small waves on its surface are simulated on the graphics chip. Drops fall with gravity and air drag, and light is absorbed along its way through the wave. The cliffs come from an erosion model that runs once when the look loads. The clouds and the shore break follow fixed patterns, and the coast repeats every 4 km.
 
 ## License and credits
 

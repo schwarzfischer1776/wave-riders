@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root=dirname(fileURLToPath(import.meta.url));
 const file=name=>readFileSync(join(root,'dist',name),'utf8');
 const embed=(name,mime)=>'data:'+mime+';base64,'+readFileSync(join(root,'dist',name)).toString('base64');
-const modules=['settings','water','preview','parcels','models','ragdoll','arm','contact','tumble','ride','lens','pov','scenery','sound','ocean','impact','organs','stains','camera','follow','breakaway','splash','bleeding','replay','bow','render','camera-preview','records','review','main'];
+const modules=['settings','water','preview','parcels','models','ragdoll','arm','contact','tumble','ride','lens','pov','scenery','sound','ocean','impact','organs','stains','camera','follow','breakaway','splash','bleeding','replay','bow','hd-common','hd-sky','hd-land','hd-shore','hd-forest','hd-life','hd-terrain','hd-sculpt','hd-figure','hd-gear','hd-skin','hd-gore','hd-props','hd-boat','hd-fleet','hd-leash','hd-craft','hd-fluid','hd-ocean','hd-breaker','hd-spray','hd-post','hd','pace','render','camera-preview','records','review','main'];
 const engine=file('three.module.js').replace(/export\s*\{([^}]+)\};?\s*$/,(_,names)=>
   'return {'+names.split(',').map(p=>p.trim().split(/\s+as\s+/).reverse().join(':')).join(',')+'};');
 let js='const lib={};lib["three.module"]=(()=>{'+engine+'})();\n';

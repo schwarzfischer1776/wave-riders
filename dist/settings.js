@@ -125,6 +125,8 @@ export function coastOptions(raw={},defaults={}){
    const n=Number.isFinite(f)?Math.max(min,Math.min(max,min+step*Math.round((f-min)/step))):(defaults[key]??value);
    values[key]=step===1/3?Math.round(n*3)/3:step<1?Number(n.toFixed(2)):n;
  }
+ // The look also selects the wave, so what you see is what you ride.
+ if(raw?.realistic)values.realistic=1;
  return values;
 }
 // The starting Coast setup is independent of the reference values used
@@ -144,6 +146,18 @@ export const coastDefaults=Object.freeze(coastOptions({
  hitSlow:1.3,hitSpeed:80,hitIn:.32,hitOut:.42,hitPan:100,hitYaw:-1,hitPitch:-9,hitDistance:127,hitZoom:115,
  replayYaw:15,replayPitch:6,povHit:1,povEase:.48,povFall:1
 }));
+// The realistic run keeps the same handling and course. Its camera sits
+// further back so the whole height of the wave fits in the picture.
+export const realisticDefaults=Object.freeze(coastOptions({
+ ...coastDefaults,realistic:1,camPitch:-7,camDistance:165,camZoom:100
+}));
+// Both looks share one saved profile, so handling, course and swell carry
+// over. Only the chase camera is kept for each of them.
+const lensKeys=['camYaw','camPitch','camDistance','camZoom'];
+export const lensOf=options=>Object.fromEntries(lensKeys.map(key=>[key,options[key]]));
+export function lookOptions(options,realistic,lens){
+ return coastOptions({...options,realistic,...lens},realistic?realisticDefaults:coastDefaults);
+}
 // Give both sides of the preferred handling value half the travel. Keyboard
 // steps and saved options stay in degrees, percent and km/h.
 export function sliderPosition(opt,n){
@@ -160,9 +174,10 @@ export function sliderValue(opt,pos){
 // every simulated contact and all the shaders that sample the same ocean.
 // Each set occupies 8 consecutive floats in the GPU uniform array.
 export function waveParameters(options){
- // The last four floats describe the breaking section. The time
- // intercept and active section are set on entering the first barrel.
- const values=new Float32Array(28);
+ // Floats 24 to 27 describe the breaking section. The time intercept
+ // and active section are set on entering the first barrel. Float 28 is
+ // the realistic wave, zero on the classic course.
+ const values=new Float32Array(32);
  const rate=Math.min(1,30/options.spacing);
  const phasePerMetre=2*Math.PI/options.spacing;
  const along=(Math.PI*2/.125)/options.length;
@@ -174,7 +189,14 @@ export function waveParameters(options){
      density?get('Height'):0,1/get('Length'),get('Speed'),get('Sharpness'),Math.sin(width)],8*i);
  });
  values.set([along,options.speed/3.6*options.barrelSpeed*.01,0,-100],24);
+ values[28]=options.realistic?surfScale(options):0;
  return values;
+}
+// Crest height over the trough, relative to the swell amplitude. At the
+// starting 2.5 m swell on a 176 m course this is a 10 m wave face.
+function surfScale({amplitudeM,width}){
+ const height=amplitudeM/2;
+ return 8*Math.min(1,Math.sqrt(1.25/Math.max(1.25,height)))*Math.min(1.2,Math.max(.6,Math.sqrt(width/176)));
 }
 export function coastScale(options){
  const lateral=Math.sqrt(options.width/19.3);

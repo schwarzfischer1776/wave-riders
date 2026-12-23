@@ -4,7 +4,7 @@ import {makeImpact} from './impact.js';
 import {makeBleeding} from './bleeding.js';
 import {updateTrafficArms} from './arm.js';
 import {makeOrgans} from './organs.js';
-import {aimReplay,aimReplayPOV} from './replay.js';
+import {aimReplay,aimReplayPOV,ReplayBuffer,ReplayView} from './replay.js';
 import {activeStrike,aimFollow,aimWide,aimPOV,pullFromPOV} from './follow.js';
 import {adjustCamera,previewStrike} from './camera.js';
 import {makeSplash} from './splash.js';
@@ -16,7 +16,9 @@ import {makeScenery} from './scenery.js';
 import {makeSurfer,makeBoat,placeTraffic} from './models.js';
 import {axis,wall,chop,detailScale,lipAngle,lipReach,bankRise,swell,sat,breakAt,lipDrop,coastFront,closure,washout,washCentre} from './water.js';
 import {parcelCount} from './parcels.js';
-import {approach,clamp} from './ride.js';
+import {approach,clamp,Ride} from './ride.js';
+import {makeRealistic,raise,assign,layers} from './hd.js';
+import {makePace} from './pace.js';
 const {min,max,sin,cos,abs,atan,random}=Math;
 
 
@@ -397,20 +399,53 @@ function makeStrikes(scene){
  return {update,reset};
 }
 
+// A few pictures with everything that can happen on one of the tracks, for
+// World.warm(). Their only purpose is to make what draws them.
+function* rehearse(world,sea,options){
+ const r=new Ride(sea,()=>{},112,options),h=1/60;
+ const pass=()=>{r.t+=h;r.d+=.3},rider=(skin,x,s)=>({id:skin,skin,x:r.x+x,s:r.d+s,yaw:0,v:6,deflect:0});
+ r.idle(0);r.traffic=[1,2,3,4,5,6].map(i=>rider(i,2*i-7,3+4*i));
+ // Foam around the lens. A still picture has other buffers than a moving one.
+ if(!sea)r.washPressure=.9;
+ world.draw(r,0,false);yield;
+ pass();world.draw(r,h,false);yield;
+ r.washPressure=0;pass();r.y-=sea?0:3;world.draw(r,h,true);yield;
+ if(sea)return;
+ // Back above the water, with spray in the face.
+ r.y+=3;r.t+=.5;r.railSpray=[{id:1,time:r.t-.2,side:0,power:1}];world.draw(r,h,true);yield;
+ // The rider and the others fall to pieces, live and in the replay.
+ const tape=new ReplayBuffer(),view=new ReplayView(),fall=(other,x)=>({kind:'body-board',speed:26,side:1,g:90,impulse:9,normalX:-.3,normalS:1,
+   vx:0,vy:2,fraction:1,cutPart:'waist',cutSide:1,impactPoint:{x:.05,y:1.05,z:0},impactDir:{x:-.3,y:.1,z:1},rig:makeSurfer(other.skin,true),
+   contact:{kind:'body-board',playerPart:'waist',otherPart:'board nose',point:{x,y:r.y+1.05,s:r.d},other,otherId:other.id,fraction:1,time:r.t,speed:26,g:90}});
+ r.railSpray=[];r.goreEnabled=true;tape.capture(r);
+ const all=r.traffic;r.traffic=[];r.startFall(fall(all[0],r.x));
+ for(const o of all)r.strikeRider(o,o.x,o.s-.1,0,h,fall(o,o.x));
+ for(let i=0;i<12;i++){r.advanceCrash(h);tape.capture(r)}
+ world.draw(r,h,false);yield;
+ world.draw(view.sample(tape.clip,r.t),0,false,{view,angle:{yaw:.4,pitch:.5},zoom:1,pov:false});
+}
+
 export class World{
  constructor(canvas){
    this.canvas=canvas;
    const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
    const scene=this.scene=new T.Scene();
    this.camera=new T.PerspectiveCamera(61,1,.065,570);
-   scene.add(this.camera);this.pov=makePOV(this.camera);this.lens=makeLens(this.camera);
+   scene.add(this.camera);this.pov=makePOV(this.camera);
+   assign([this.camera],layers.shared);
+   const props=new Set(this.camera.children);
+   this.lens=makeLens(this.camera);
+   assign(this.camera.children.filter(o=>!props.has(o)),layers.overlay);
    this.recovery=makePOVRecovery();
    scene.fog=new T.FogExp2(0xffdfbb,.0082);
    const hemi=new T.HemisphereLight(0xfff6ee,0x8bc4ef,1.92);
    const sun=new T.DirectionalLight(0xffefd7,2.38);sun.position.set(-5,9,-4);
    const rim=new T.DirectionalLight(0xffe6c6,.64);rim.position.set(1,3,5);
    scene.add(sun,hemi,rim);
-   this.ocean=makeOcean(scene);this.scenery=makeScenery(scene);
+   const before=new Set(scene.children);
+   const ocean=makeOcean(scene);this.scenery=makeScenery(scene);
+   this.ocean=(r,clearance)=>this.look==='realistic'?this.hd.update(r,this.step,clearance,this.view):ocean(r,clearance);
+   assign(scene.children.filter(o=>!before.has(o)),layers.classic);
    this.hero=[makeSurfer(),makeBoat()];scene.add(...this.hero);
    this.head=this.hero[0].getObjectByName('Windswept hair');this.eye=new T.Vector3();
    // Hide the whole live effect pass while scrubbing. Recreating it on
@@ -420,15 +455,100 @@ export class World{
    this.pieces=makeBreakaway(this.liveEffects);this.breakId=0;
    this.strikes=makeStrikes(this.liveEffects);
    this.armLosses=makeArmLosses(this.liveEffects,this.hero[0],scene);
-   this.others=[[],[]];this.trails=makeTrails(scene);this.spray=makeSpray(scene);this.splash=makeSplash(scene);
+   this.others=[[],[]];
+   const shared=new Set(scene.children),lenses=new Set(this.camera.children);
+   this.trails=makeTrails(scene);this.spray=makeSpray(scene);this.splash=makeSplash(scene);
    this.bow=makeBow(scene);
    this.closeout=makeCloseout(scene,this.camera);
    this.shadow=new T.Mesh(new T.CircleGeometry(1,28),new T.MeshBasicMaterial({transparent:true,color:0x001d3e,opacity:.31,depthWrite:false,side:T.DoubleSide}));
    this.shadow.geometry.rotateX(-Math.PI/2);scene.add(this.shadow);
-   this.quality=1;this.resize();this.prev=null;
+   assign(scene.children.filter(o=>!shared.has(o)),layers.classic);
+   assign(this.camera.children.filter(o=>!lenses.has(o)),layers.overlay);
+   assign([sun,hemi,rim],layers.classic);
+   this.look='classic';this.sunset=scene.fog;this.setLook('classic');
+   this.quality=1;this.resize();this.prev=null;this.losses=0;this.pace=makePace();
+   // A lost context takes the baked sky, coast and foam with it. While the
+   // look is being prepared, warm() reports the loss instead.
+   canvas.addEventListener('webglcontextlost',()=>this.losses++);
+   canvas.addEventListener('webglcontextrestored',()=>{
+     if(this.warming)return;
+     if(this.hd){
+       this.drop();
+       try{this.setLook(this.look)}catch(err){console.error(err);this.setLook('classic')}
+     }
+     // A paused ride or replay has no frame coming that would fill the empty picture.
+     dispatchEvent(new Event('resize'));
+   });
+ }
+ // Both looks draw the same ride. The realistic kit is built on demand
+ // and shares this renderer, the camera, the surfers and their injuries.
+ setLook(look){
+   const next=look==='realistic'?'realistic':'classic';
+   if(next==='realistic'&&!this.hd)try{this.hd=makeRealistic(this)}catch(err){this.drop();throw err}
+   if(next!==this.look){this.prev=null;this.hd?.reset()}
+   this.look=next;
+   this.scene.fog=next==='realistic'?this.hd.air:this.sunset;
+   this.camera.layers.disableAll();
+   for(const layer of [layers.shared,layers.classic,layers.overlay])this.camera.layers.enable(layer);
+   if(next==='classic'){this.camera.near=.065;this.camera.far=570;this.camera.updateProjectionMatrix()}
+ }
+ // True when an animation should leave out this refresh of the screen.
+ skip(now){return this.look==='realistic'&&!this.pace.due(now/1000)}
+ // Remove the kit, also after it failed halfway through a build or a frame.
+ drop(){
+   const {renderer}=this;this.hd?.remove();this.hd=null;this.warmed=undefined;
+   renderer.setRenderTarget(null);renderer.autoClear=true;renderer.setClearColor(0,1);
+ }
+ // Settles once the context works, or fails if the browser keeps it.
+ usable(){
+   return new Promise((ok,no)=>{
+     if(!this.renderer.getContext().isContextLost())return ok();
+     this.canvas.addEventListener('webglcontextrestored',ok,{once:true});
+     setTimeout(()=>no(new Error('The graphics context did not come back')),8000);
+   });
+ }
+ // Has the realistic look been built and rehearsed for this track?
+ ready(sea){return !!this.warmed?.[+sea]}
+ // Do both, behind the loading message. Play then finds every program,
+ // buffer and model in place. pause(ms) lets the page breathe and aside() is
+ // other work for this thread while the driver is busy.
+ async warm(sea,options,pause,aside){
+   const {renderer,canvas:{style},losses}=this,gl=renderer.getContext();
+   style.visibility='hidden';this.warming=true;
+   try{
+     if(!this.hd){
+       const steps=raise(this);let step;
+       while(!(step=steps.next()).done)await pause();
+       this.hd=step.value;
+     }
+     this.setLook('realistic');
+     const {hd}=this,{sky}=hd.parts,paint=()=>sky.update({r:{offshore:sea},clearance:1}),act=async run=>{
+       const scenes=rehearse(this,sea,options);this.prev=null;hd.reset();
+       while(!run(()=>scenes.next()).done)await pause();
+     };
+     paint();await pause();
+     // First without pictures, so the driver can compile all programs at once.
+     await act(hd.motions);
+     while(!sky.done)paint();
+     aside?.();await pause();
+     while(!hd.settled())await pause(8);
+     hd.check();await act(draw=>draw());hd.stock();
+     const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+     while(gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED&&!gl.isContextLost())await pause(4);
+     gl.deleteSync(fence);
+     // The next picture belongs to a new ride.
+     this.prev=null;hd.reset();
+     if(gl.isContextLost()||losses!==this.losses)throw new Error('The graphics context was lost');
+     (this.warmed??=[])[+sea]=true;
+   }finally{this.warming=false;renderer.setRenderTarget(null);style.visibility=''}
+ }
+ present(){
+   if(this.look==='realistic')this.hd.render();
+   else this.renderer.render(this.scene,this.camera);
  }
  resize(){
-   const w=innerWidth,h=innerHeight;const cam=this.camera;
+   // A hidden frame can report no size at all. Never let that become NaN.
+   const w=innerWidth||1,h=innerHeight||1;const cam=this.camera;
    cam.aspect=w/h;cam.updateProjectionMatrix();
    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.65,Math.sqrt(2350000/(w*h)))*this.quality);
    this.renderer.setSize(w,h,false);
@@ -440,16 +560,18 @@ export class World{
    this.prev=r;this.breakId=0;this.pieces.reset();this.camX=r.x;this.camY=r.y+(r.offshore?4.1:2.5);
    this.camPitch=-.21;this.camTurn=r.heading;this.camRoll=0;
    this.surfSlope=0;
-   this.scene.fog.color.set(r.offshore?0xffbe94:0xffe2c6);this.scene.fog.density=r.offshore?.0053:.0088;
+   // The classic haze. The realistic look carries its own.
+   const fog=this.sunset??this.scene.fog;
+   fog.color.set(r.offshore?0xffbe94:0xffe2c6);fog.density=r.offshore?.0053:.0088;
    for(const pool of this.others)for(const obj of pool)obj.visible=false;
  }
  // The solver and the other replay angles still need the full head.
  // Hide both its dry and underwater meshes only during this draw.
  renderView(head){
-   if(!head){this.renderer.render(this.scene,this.camera);return}
+   if(!head){this.present();return}
    const visible=head.visible;
    head.visible=false;
-   try{this.renderer.render(this.scene,this.camera)}
+   try{this.present()}
    finally{head.visible=visible}
  }
  // Only the player fades as the lens clears the back of their head.
@@ -470,7 +592,7 @@ export class World{
      });
    }
    for(const {mesh,fade} of this.fades){fade.opacity=opacity;mesh.material=fade}
-   try{this.renderer.render(this.scene,this.camera)}
+   try{this.present()}
    finally{for(const {mesh,original} of this.fades)mesh.material=original}
  }
  draw(r,dt,fp,review=null,cameraPreview=null){
@@ -483,11 +605,13 @@ export class World{
    const fresh=!review&&r!==this.prev;
    if(fresh)this.fresh(r);
    const step=fresh?1:dt;
+   this.step=dt;
+   const realistic=this.look==='realistic',reach=realistic?280:135;
    const flying=!sea&&r.airtime>0&&!crashing;
    // The collider and camera use the same airborne pose as the live rig.
    const glide=sea||crashing?0:r.glide;
    const S=(x,z)=>r.surface(x,r.d-z,r.t);
-   this.scenery.update(r.d,r.t,sea,S,r.coast.left);
+   if(!realistic)this.scenery.update(r.d,r.t,sea,S,r.coast.left);
    const hero=this.hero[mode];this.hero[1-mode].visible=false;hero.visible=!fp&&!crashing;
    hero.position.set(r.x,r.y+(sea?.11:r.deckHeight),0);
    // The deck rolls into the working rail while the fins follow the moving water.
@@ -516,7 +640,7 @@ export class World{
    const pool=this.others[mode];let n=0;
    for(const o of r.traffic){
      const z=r.d-o.s;
-     if(z>9||z<-(sea?185:135)||abs(o.x-r.x)>155)continue;
+     if(z>9||z<-(sea?185:reach)||abs(o.x-r.x)>155)continue;
      let item=pool[n];
      if(!item||item.userData.skin!==o.skin){
        if(item)this.scene.remove(item);
@@ -529,7 +653,9 @@ export class World{
    for(let i=n;i<pool.length;i++)pool[i].visible=false;
    if(!review)this.strikes.update(r);
    this.armLosses.update(r);
-   this.trails(r,[r,...r.traffic]);this.spray(r,this.closeout(r));this.splash(r);
+   // The realistic kit draws its own water effects.
+   if(!realistic){this.trails(r,[r,...r.traffic]);this.spray(r,this.closeout(r));this.splash(r)}
+   this.view={fp:!!(fp&&!sea),review:!!review,deathPOV,pov:!!review?.pov&&!sea};
    if(this.reviewGroup&&this.reviewGroup!==review?.view.group){
      this.scene.remove(this.reviewGroup);this.reviewGroup=null;
      for(const fx of this.replayEffects){fx.blood.reset();fx.organs(null,null,0)}
@@ -550,7 +676,8 @@ export class World{
      else aimReplay(cam,review.view,review.angle,review.zoom);
      this.ocean(r,clearance);
      const nose=this.pov(r,pov&&!review.view.player,glide,hero,clearance,1,review);
-     this.bow(r,nose);this.lens(r,pov&&!review.view.player,0,clearance);
+     if(!realistic)this.bow(r,nose);
+     this.lens(r,pov&&!review.view.player,0,clearance);
      this.renderView(pov&&review.view.player?.getObjectByName('Head'));return;
    }
    if(deathPOV){
@@ -558,7 +685,7 @@ export class World{
      const clearance=aimFallPOV(cam,r,head,this.riderLook);
      if(r.life)this.recovery.remember(cam,r,clearance);
      this.hitLens=false;
-     this.ocean(r,clearance);this.pov(r,false);this.bow(r);this.lens(r,false,0,clearance);
+     this.ocean(r,clearance);this.pov(r,false);if(!realistic)this.bow(r);this.lens(r,false,0,clearance);
      this.renderView(head);return;
    }
    if(!fp||sea){this.recovery.reset();this.riderLook=null}
@@ -669,9 +796,9 @@ export class World{
    if(fp&&!sea)(this.riderLook??=new T.Euler()).copy(cam.rotation);
    this.ocean(r,fp?clearance:1);
    const nose=this.pov(r,fp,glide,hero,clearance,visor);
-   this.bow(r,nose,visor);
+   if(!realistic)this.bow(r,nose,visor);
    this.lens(r,fp,fresh?0:dt,clearance,visor);
    if(opacity>0&&opacity<1){this.renderPullback(hero,opacity);return}
-   this.renderer.render(this.scene,cam);
+   this.present();
  }
 }

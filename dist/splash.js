@@ -23,7 +23,7 @@ const attributes=`
  attribute vec4 origin, motion;
  float random1(float x){return fract(sin(x)*43758.5453);}
 `;
-const sheetVertex=sharedGLSL+attributes+`
+const sheetVertex=sharedGLSL.replace(/uBands\[28\]/g,'0.0')+attributes+`
  uniform vec3 coast;
  uniform vec4 shape;
  uniform float clock, travel;

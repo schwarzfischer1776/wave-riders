@@ -34,6 +34,7 @@
 <symbol id="heart" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 22 3 13C-4 5 6-2 12 6 18-2 28 5 21 13Z"/></symbol>
 </defs></svg>
 <canvas id="world" aria-label="Wave Riders 3D game"></canvas>
+<div id="loading" role="status" hidden><svg aria-hidden="true"><use href="#wave"/></svg><span>Building the ocean</span></div>
 <main id="menu">
  <div class="cover" id="coastArt"></div><div class="cover" id="seaArt"></div><div id="wash"></div>
  <div id="stack">
@@ -43,6 +44,10 @@
    <div id="tracks" role="group" aria-labelledby="selectLabel">
     <button id="coast" aria-pressed="true"><svg><use href="#wave"/></svg><span>Coast</span></button>
     <button id="high" aria-pressed="false"><svg><use href="#boat"/></svg><span>High Seas</span></button>
+   </div>
+   <div id="looks" role="group" aria-label="Look">
+    <button id="classic" aria-pressed="true">Classic</button>
+    <button id="realistic" aria-pressed="false">Realistic</button>
    </div>
    <button id="start" class="cta"><svg><use href="#play"/></svg><span>Start ride</span><kbd>Enter</kbd></button>
    <div id="record"><svg><use href="#trophy"/></svg>Personal best <strong id="best">0</strong></div>

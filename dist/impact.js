@@ -45,12 +45,12 @@ export function makeImpact(scene){
   g.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
   g.setAttribute('opacity',new T.BufferAttribute(alpha,1).setUsage(T.DynamicDrawUsage));
   const water={drift:{value:new T.Vector2()},displace:{value:false},
-    clock:{value:0},travel:{value:0},uBands:{value:new Float32Array(28)},
+    clock:{value:0},travel:{value:0},uBands:{value:new Float32Array(32)},
     coast:{value:new T.Vector3()},shape:{value:new T.Vector4()}};
   const stains=new T.Mesh(g,new T.ShaderMaterial({
     uniforms:water,
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
-    vertexShader:sharedGLSL+`
+    vertexShader:sharedGLSL.replace(/uBands\[28\]/g,'0.0')+`
       attribute float opacity;
       uniform vec2 drift;
       uniform bool displace;

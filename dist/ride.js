@@ -65,7 +65,11 @@ export class Ride {
  // Sample the rendered phase at world distance s.
  phase(s){return s*this.coast.longitudinal}
  center(s=this.d,t=this.t){return axis(this.phase(s),t)*this.coast.lateral}
- startX(){return .5*(this.coast.left+this.center()+4*this.coast.lateral)}
+ startX(){
+   // The realistic run starts closer, with the whole wall in view.
+   if(this.options.realistic)return max(this.coast.left+2,this.center()-7*this.coast.lateral);
+   return .5*(this.coast.left+this.center()+4*this.coast.lateral);
+ }
  get distance(){return max(0,(this.endDistance??this.d)-this.startD)}
  // A safe roll-in carries the actual board through the moving water.
  // Keep a clear run-up and count only the distance under player control.
@@ -81,7 +85,7 @@ export class Ride {
    for(const o of this.traffic){o.s+=ds;this.advanceRider(o,0)}
    this.next+=ds;
  }
- fastLine(s=this.d,t=this.t){return lineX(this.phase(s),t,this.coast.lateral)}
+ fastLine(s=this.d,t=this.t){return lineX(this.phase(s),t,this.coast.lateral,this.coast.bands)}
  applySettings(options){
    if(this.offshore)return;
    const prev=this.coast,last=this.options;
@@ -133,7 +137,7 @@ export class Ride {
      // Rescale around the moving fast line, which can be on either side
      // of zero. Preserve offsets in the pocket and map both edges exactly.
      const fit=(x,s)=>{
-       const q=s*prev.longitudinal,from=lineX(q,this.t,prev.lateral);
+       const q=s*prev.longitudinal,from=lineX(q,this.t,prev.lateral,prev.bands);
        const to=this.fastLine(s),dir=x<from?-1:1;
        const span=dir<0?from-prev.left:(axis(q,this.t)+4)*prev.lateral-from;
        const next=dir<0?to-this.coast.left:this.center(s)+4*this.coast.lateral-to;

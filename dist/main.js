@@ -1,4 +1,4 @@
-import {coastDefaults,coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank,vibrationRamp} from './settings.js';
+import {coastDefaults,realisticDefaults,lookOptions,lensOf,coastOptions,sliders,sliderValue,sliderPosition,simulationCount,waveSizes,carveBank,vibrationRamp} from './settings.js';
 import {Ride} from './ride.js';
 import {createRecords} from './records.js';
 import {drawWavePreview} from './preview.js';
@@ -16,6 +16,10 @@ const save=(key,value)=>{try{localStorage.setItem('wr.'+key,value)}catch{}};
 let state='menu',offshore=location.hash==='#high-seas',fp=false,muted=load('muted')==='1',recordWarning=false;
 let world,r,frame=0,last=0,toastUntil=0,noticeTimer,fromHelp='menu',oldBest=0;
 let coast=coastDefaults,settingsOrigin='menu';
+// The look changes the picture and, on Coast, the shape of the breaking
+// wave. Each look remembers its own chase camera.
+let look=load('look')==='realistic'?'realistic':'classic',loading=false,away=false;
+const lenses={classic:lensOf(coastDefaults),realistic:lensOf(realisticDefaults)};
 let replayEnabled=load('replay')!=='0',impactCamera=load('impactCamera')!=='0',goreEnabled=load('gore')!=='0';
 let followRider=load('followRider')!=='0';
 const tape=new ReplayBuffer(),review=replayControls(endReview);
@@ -54,9 +58,30 @@ try{
    for(const key of ['angle','response','drift','speed'])delete old[key];
  }
  if(old)coast=coastOptions(old,coastDefaults);
+ lenses.classic=lensOf(coast);
+ lenses.realistic=lensOf(coastOptions(JSON.parse(load('realisticCamera'))??{},realisticDefaults));
 }catch{}
+if(look==='realistic')coast=lookOptions(coast,1,lenses.realistic);
+// Always keep the classic camera in the shared profile.
+function saveCoast(){
+ lenses[look]=lensOf(coast);
+ save('coast.v3',JSON.stringify(lookOptions(coast,0,lenses.classic)));
+ save('realisticCamera',JSON.stringify(lenses.realistic));
+}
+function setLook(next){
+ look=next;save('look',look);
+ menu.classList.toggle('realistic',look==='realistic');document.body.dataset.look=look;
+ for(const name of ['classic','realistic'])$(name).setAttribute('aria-pressed',look===name);
+}
+function pickLook(next){
+ if(next!==look){lenses[look]=lensOf(coast);coast=lookOptions(coast,+(next==='realistic'),lenses[next])}
+ setLook(next);
+ $('best').textContent=num(best());
+}
 const held=new Set(),pointers=new Map(),keys={};
-const records=createRecords(),course=()=>offshore?'High Seas':'Coast',best=()=>records.best(course());
+const records=createRecords(),course=()=>offshore?'High Seas':'Coast';
+// The two Coast waves are ridden differently, so each has its own best.
+const board=()=>course()+(look==='realistic'&&!offshore?' Realistic':''),best=()=>records.best(board());
 const num=x=>Math.round(x).toLocaleString('en-US');
 const icon=(id,name)=>$(id).querySelector('use').setAttribute('href','#'+name);
 function notify(message){
@@ -95,6 +120,7 @@ function switchState(s){
  menu.hidden=!(s==='menu'||(s==='help'&&fromHelp==='menu')||(s==='settings'&&settingsOrigin==='menu'));
  hud.hidden=!menu.hidden;
  if(!active){audio.update({playing:false});cancelAnimationFrame(frame);resetKeys()}
+ if(!active&&s!=='review')listen();
  if(panel.open)panel.close();
 }
 function modal(title,kicker,content,actions){
@@ -112,6 +138,7 @@ function settings(){
  settingsOrigin=state;
  switchState('settings');
  const draft={...coast},afterRun=r&&!r.life;
+ let spare=lenses[draft.realistic?'classic':'realistic'];
  const scale=opt=>opt.toggle?
    '<label class="motion-setting"><span>'+opt.label+'</span><input id="cfg-'+opt.key+'" type="checkbox" role="switch"></label>':
    opt.choice?
@@ -193,16 +220,23 @@ function settings(){
      'Each fall costs one heart.')+' Leg, torso and head cuts are fatal, as are torso hits of 75 g or more.'+
      (r&&!waiting?' Mode changes apply next ride.':'');
    if(!$('panel-mix').hidden)drawWavePreview($('wavePreview'),draft);
+   if(r&&!afterRun)$('actions').firstChild.textContent=!draft.realistic===(look==='classic')?'Apply & resume':'Apply & restart';
    previewCamera();
  }
  function apply(){
    const viewOnly=sliders.every(opt=>opt.camera||opt.spray||coast[opt.key]===draft[opt.key]);
-   coast=coastOptions(draft);save('coast.v3',JSON.stringify(coast));
+   const next=draft.realistic?'realistic':'classic',switched=next!==look;
+   lenses[next==='realistic'?'classic':'realistic']=spare;
+   if(switched)setLook(next);
+   coast=coastOptions(draft);saveCoast();
    setReplayEnabled($('cfg-replay').checked);
    setFollowRider($('cfg-follow-rider').checked);
    setImpactCamera($('cfg-impact-camera').checked);
    setGoreEnabled($('cfg-gore').checked);
    if(afterRun){dismiss();return}
+   // The other look breaks a different wave, so a ride can't carry over.
+   // start() first saves the score for the wave it was ridden on.
+   if(r&&switched){start();return}
    if(r){
      if(r.crashAge>=0&&!viewOnly){r.pendingSettings=coast;resume();return}
      if(viewOnly){
@@ -219,7 +253,8 @@ function settings(){
    }else home();
  }
  function defaults(){
-   Object.assign(draft,coastDefaults);
+   const [mine,other]=draft.realistic?[realisticDefaults,coastDefaults]:[coastDefaults,realisticDefaults];
+   Object.assign(draft,mine);spare=lensOf(other);
    for(const key of ['replay','follow-rider','impact-camera','gore'])$('cfg-'+key).checked=true;
    sync();
  }
@@ -258,7 +293,11 @@ function settings(){
       '<p class="mix-note">Higher counts bring crests closer together. Angles follow the shore at 0°. The barrel and surface chop are separate.</p>'+
       '<div class="setting-grid mix-grid">'+mix+'</div>'},
    {id:'visuals',label:'Visuals',icon:'<path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/>',
-    body:group('Camera &amp; replay',[],
+    body:group('Look',[],
+      '<div id="cfg-look" class="look-setting" role="radiogroup" aria-label="Look">'+[['classic','Classic'],['realistic','Realistic']].map(([id,label])=>
+        '<label><input id="cfg-look-'+id+'" type="radio" name="look" value="'+id+'"><span>'+label+'</span></label>').join('')+'</div>'+
+      '<p class="setting-note">Realistic brings a taller, hollower wave with its own light, coast and spray. It needs a faster graphics chip. Both looks share these settings, except for the chase camera.</p>','look-group')+
+      group('Camera &amp; replay',[],
       visualSwitch('replay','Wipeout replay','Review the latest impact on either track from Pause or results.')+
       visualSwitch('follow-rider','Follow hit rider','Track the other surfer briefly. Overrides Impact camera. Adjust first person in Camera → POV.')+
       visualSwitch('impact-camera','Impact camera','With follow off, briefly pull back in chase view.')+
@@ -282,6 +321,11 @@ function settings(){
  $('cfg-follow-rider').checked=followRider;
  $('cfg-impact-camera').checked=impactCamera;
  $('cfg-gore').checked=goreEnabled;
+ $('cfg-look-'+look).checked=true;
+ for(const id of ['classic','realistic'])$('cfg-look-'+id).onchange=()=>{
+   // Bring up the camera of the other look, and keep this one for later.
+   const old=lensOf(draft);Object.assign(draft,spare,{realistic:+(id==='realistic')});spare=old;sync();
+ };
  const previewCamera=bindCamera(r,draft,options,sync);
  $('content').scrollTop=0;
  const tabs=sections.map(({id})=>$('tab-'+id)),scroll=tabs.map(()=>0);
@@ -395,7 +439,7 @@ function home(){
  }
 }
 function record(){
- if(r&&!records.record(course(),r.points))recordWarning=true;
+ if(r&&!records.record(r.offshore||!r.options.realistic?course():'Coast Realistic',r.points))recordWarning=true;
 }
 function showResults(){
    switchState('over');hud.hidden=true;
@@ -421,6 +465,7 @@ function seaResults(){
 // same display cadence as the ride, including on high-refresh screens.
 function aftermath(now){
  if(state!=='over'||offshore||!r)return;
+ if(world.skip(now)){frame=requestAnimationFrame(aftermath);return}
  const delta=(now-last)/1000,dt=Math.min(.09,delta);last=now;
  if(dt>0){
    r.advanceCrash(dt*.65*advanceShot(r,delta,followRider,impactCamera,fp));
@@ -438,9 +483,45 @@ function signal(kind,text){
    toastUntil=r.t+1.02;
  }
 }
+// The realistic look bakes its sky and coast, compiles its shaders and
+// rehearses a ride before the first one on each track. A message covers the
+// page until the first picture is up, and no time passes in the ride.
+async function prepare(){
+ cancelAnimationFrame(frame);resetKeys();$('notice').hidden=true;
+ loading=true;$('loading').hidden=false;hud.style.visibility='hidden';if(panel.open)panel.close();
+ const {port1,port2}=new MessageChannel();
+ const rest=ms=>new Promise(done=>{if(ms)setTimeout(done,ms);else{port1.onmessage=done;port2.postMessage(0)}});
+ let fallback=false;
+ try{
+   await new Promise(requestAnimationFrame);await rest();
+   // Our fonts have no side arrows. Finding them in the system's takes the
+   // browser some frames, so let it happen here and not at the first turn.
+   const {hidden}=hud;hud.hidden=false;
+   $('tip').textContent=$('condition').textContent='← →';hud.offsetWidth;hud.hidden=hidden;
+   world??=new World($('world'));
+   try{await world.warm(offshore,coast,rest,()=>audio.unlock())}
+   catch(err){
+     console.error(err);fallback=true;world.drop();world.setLook('classic');pickLook('classic');
+     // A graphics reset takes the context along. Classic has to wait until it is back.
+     await world.usable();
+   }
+   loading=false;hud.style.visibility='';start();
+ }catch(err){console.error(err);loading=false;$('loading').hidden=true;hud.style.visibility='';home();notify(noWebGL);return}
+ if(away)pause();
+ // Safari starts the sound only from a key or a touch, and that was too long ago.
+ for(const type of ['keydown','pointerdown'])addEventListener(type,()=>audio.unlock(),{once:true});
+ if(fallback)notify('Realistic needs a newer browser or graphics driver. Switched to Classic.');
+ requestAnimationFrame(()=>$('loading').hidden=true);
+}
+const noWebGL='This game needs WebGL. Enable hardware acceleration or try a WebGL browser.';
 function start(){
+ if(loading)return;
+ if(look==='realistic'&&!world?.ready(offshore)){prepare();return}
  audio.unlock();cancelAnimationFrame(frame);resetKeys();$('notice').hidden=true;
- try{if(!world)world=new World($('world'))}catch(err){console.error(err);notify('This game needs WebGL. Enable hardware acceleration or try a WebGL browser.');return}
+ try{world??=new World($('world'));world.setLook(look)}
+ catch(err){console.error(err);notify(noWebGL);return}
+ // Each look finds the resolution this computer can hold.
+ if(drawn!==world.look){drawn=world.look;slow=fast=0;calm=240;if(world.quality<1){world.quality=1;world.resize()}}
  if(r)record();
  oldBest=best();toastUntil=0;
  r=new Ride(offshore,signal,(Math.random()*4294967296)>>>0,coast);
@@ -545,9 +626,27 @@ function paint(){
  $('tip').classList.toggle('danger',danger);
  $('tip').style.opacity=r.crashAge>=0||chase||waiting||(r.t-r.startT<3.6&&!r.crashCount)?1:0;
 }
-let slow=0,fast=0;
+let slow=0,fast=0,even=0,calm=240,drawn;
+// Some browsers save power and draw only 30 times a second, whatever the
+// picture, as Safari does in Low Power Mode. Less detail gains nothing there,
+// so listen to the browser's beat on pages where nothing moves before calling
+// a frame late.
+let late=.0215;
+function listen(){
+ let before=0;const gaps=[];
+ const tick=now=>{
+   if(loading||state==='running'||state==='review')return;
+   if(now-before<40)gaps.push(now-before);
+   before=now;
+   if(gaps.length<13){requestAnimationFrame(tick);return}
+   const next=gaps.sort((a,b)=>a-b)[6]>28?.0435:.0215;
+   if(next!==late){late=next;drawn=''}
+ };
+ requestAnimationFrame(tick);
+}
 function loop(now){
  if(state!=='running')return;
+ if(world.skip(now)){frame=requestAnimationFrame(loop);return}
  const delta=(now-last)/1000;let dt=Math.min(.09,Math.max(.001,delta));last=now;
  // The follow shot and wide camera share one slowdown, never two.
  dt*=advanceShot(r,Math.max(0,delta),followRider,impactCamera,fp);
@@ -559,9 +658,22 @@ function loop(now){
  }
  // Resizing clears the WebGL canvas. Do it before drawing so a busy
  // impact frame isn't replaced by an empty screen as quality adapts.
- if(delta>.028){slow++;fast=0}else if(delta<.019){fast++;slow=Math.max(0,slow-1)}
- if(slow>21&&world.quality>.61){world.quality=Math.max(.6,world.quality-.14);world.resize();slow=0}
- if(fast>240&&world.quality<.98){world.quality=Math.min(1,world.quality+.07);world.resize();fast=0}
+ // The realistic picture gives up detail only to hold 60 Hz, or 30 where the
+ // browser allows no more. Each time it has to step down it waits longer
+ // before trying again.
+ const realistic=world.look==='realistic';
+ if(delta>(realistic?late:.028)){slow++;fast=0}else if(delta<(realistic?late*.885:.019)){fast++;slow=Math.max(0,slow-1)}
+ if(slow>21&&world.quality>.61){
+   world.quality=Math.max(.6,world.quality-.14);world.resize();slow=0;
+   calm=realistic?Math.min(3600,calm*2):240;
+ }
+ if(fast>calm&&world.quality<.98){world.quality=Math.min(1,world.quality+.07);world.resize();fast=0}
+ // If the least detail still gives an even 30, the browser sets the limit and
+ // listen() had no quiet moment to notice.
+ if(realistic&&late<.04&&world.quality<.61){
+   even=Math.max(0,even+(delta>.028&&delta<.0385?1:-3));
+   if(even>60){late=.0435;world.quality=1;world.resize();slow=fast=even=0}
+ }
  world.draw(r,dt,fp);paint();
  audio.update({speed:r.speed,steer:offshore?r.steer:Math.sign(r.bank)*r.bite,air:r.air,foam:Math.max(r.foam,r.closing*.7,r.washPressure),tube:r.tube,offshore,playing:true,time:r.t});
  if(r.over){finish();return}
@@ -579,6 +691,7 @@ addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(code==='Tab')return;
+ if(loading){if(!/^F\d/.test(code))e.preventDefault();return}
  if(state==='review'){review.key(e);return}
  if(code==='KeyV'&&!e.repeat&&['over','running','paused'].includes(state)){watch();return}
  if(state==='settings'){
@@ -599,6 +712,7 @@ addEventListener('keydown',e=>{
  if(code==='KeyT'&&r){home();return}
  if(state==='menu'){
    if(code==='KeyH')help();
+   else if(bindings[code]==='up'||bindings[code]==='down')pickLook(bindings[code]==='down'?'realistic':'classic');
    else if(code==='Enter'||code==='Space')start();
    else if(bindings[code]==='left'||bindings[code]==='right')pick(bindings[code]==='right');
    else if(code==='KeyC')camera();
@@ -627,6 +741,7 @@ $('world').addEventListener('pointerdown',launch);
 $('watch').onclick=watch;$('retry').onclick=start;$('resultSettings').onclick=settings;$('resultTracks').onclick=home;
 $('coast').onclick=()=>{audio.unlock();audio.hit('click');pick(false);$('coast').blur()};
 $('high').onclick=()=>{audio.unlock();audio.hit('click');pick(true);$('high').blur()};
+for(const name of ['classic','realistic'])$(name).onclick=()=>{audio.unlock();audio.hit('click');pickLook(name);$(name).blur()};
 $('settings').onclick=settings;$('help').onclick=help;$('start').onclick=start;$('pause').onclick=pause;$('view').onclick=camera;
 $('sound').onclick=()=>{toggleSound();$('sound').blur()};$('fullscreen').onclick=()=>{full();$('fullscreen').blur()};
 for(const el of document.querySelectorAll('#touch button')){
@@ -644,8 +759,9 @@ for(const el of document.querySelectorAll('#touch button')){
  };
  el.oncontextmenu=e=>e.preventDefault();
 }
-addEventListener('blur',()=>{resetKeys();if(state==='running')pause();else if(state==='review')review.pause()});
+addEventListener('blur',()=>{away=true;resetKeys();if(state==='running')pause();else if(state==='review')review.pause()});
+addEventListener('focus',()=>away=false);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='running')pause();else if(document.hidden&&state==='review')review.pause()});
 addEventListener('pagehide',record);
-addEventListener('resize',()=>{if(world){world.resize();if(state==='review')review.display();else if(r&&(waiting||state!=='running'))world.draw(r,0,fp)}});
-pick(offshore);toggleSound(false);
+addEventListener('resize',()=>{if(world){world.resize();if(state==='review')review.display();else if(r&&!loading&&(waiting||state!=='running'))world.draw(r,0,fp)}});
+setLook(look);pick(offshore);toggleSound(false);listen();

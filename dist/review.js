@@ -68,6 +68,7 @@ export function replayControls(close){
  }
  function tick(now){
    if(!playing)return;
+   if(world.skip(now)){frame=requestAnimationFrame(tick);return}
    const step=clamp((now-last)/1000,0,.1)*Number($('reviewRate').value);last=now;
    if(now>=hold){
      const next=Math.min(clip.end,position+step);

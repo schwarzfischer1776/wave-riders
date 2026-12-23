@@ -402,6 +402,8 @@ export function makeSurfer(variant=0,articulated=false,lostArms=0) {
     }
   }
   pose(minor?Math.sin(idx*7)*.4:0,minor?.22:0,0,0);
+  // Lets the realistic look recognise the pieces of a wreck.
+  rig.traverse(m=>{if(m.isMesh)m.geometry.userData.surfer=minor?idx||paints.length:0});
   if(minor&&!articulated) return staticTraffic(rig,key);
   rig.userData.pose=pose; return rig;
 }

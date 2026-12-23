@@ -31,6 +31,8 @@ import './hitmotion.test.mjs';
 import './shotpreview.test.mjs';
 import './povfall.test.mjs';
 import './povreplay.test.mjs';
+import './realistic.test.mjs';
+import './pace.test.mjs';
 import assert from 'node:assert/strict';
 import {Ride} from './dist/ride.js';
 import {Ragdoll} from './dist/ragdoll.js';

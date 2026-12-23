@@ -65,7 +65,7 @@ void main(){
  }
  gl_FragColor=vec4(sky,1.);
 }`;
-const waterVert=sharedGLSL+`
+const waterVert=sharedGLSL.replace(/uBands\[28\]/g,'0.0')+`
 uniform float clock, travel,sea,gridX;
 uniform vec4 shape;
 uniform vec4 coast; // lateral scale, phase per meter, amplitude, shoreline
@@ -297,7 +297,7 @@ function lattice(tube){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);return g;
 }
 export function makeOcean(scene){
- const uniforms={uBands:{value:new Float32Array(28)},submerged:{value:0},shape:{value:new T.Vector4(1,1,1,1)},cut:{value:new T.Vector4()},grain:{value:oceanNoise()},clock:{value:0},travel:{value:0},sea:{value:0},coast:{value:new T.Vector4(1,1,1,-15.3)},gridX:{value:0}};
+ const uniforms={uBands:{value:new Float32Array(32)},submerged:{value:0},shape:{value:new T.Vector4(1,1,1,1)},cut:{value:new T.Vector4()},grain:{value:oceanNoise()},clock:{value:0},travel:{value:0},sea:{value:0},coast:{value:new T.Vector4(1,1,1,-15.3)},gridX:{value:0}};
  const sky=new T.Mesh(new T.SphereGeometry(12,32,20),new T.ShaderMaterial({vertexShader:skyVert,fragmentShader:skyFrag,side:T.BackSide,uniforms,depthWrite:false}));
  sky.frustumCulled=false;sky.renderOrder=-5;scene.add(sky);
  const water=(tube)=>{

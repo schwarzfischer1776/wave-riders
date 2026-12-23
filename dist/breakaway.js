@@ -10,8 +10,8 @@ import {sharedGLSL} from './water.js';
 export function underwater(){
   return new T.ShaderMaterial({
     transparent:true,depthWrite:false,depthFunc:T.GreaterDepth,vertexColors:true,
-    uniforms:{uBands:{value:new Float32Array(28)},shape:{value:new T.Vector4()},coast:{value:new T.Vector3()},clock:{value:0},travel:{value:0}},
-    vertexShader:sharedGLSL+`
+    uniforms:{uBands:{value:new Float32Array(32)},shape:{value:new T.Vector4()},coast:{value:new T.Vector3()},clock:{value:0},travel:{value:0}},
+    vertexShader:sharedGLSL.replace(/uBands\[28\]/g,'0.0')+`
       uniform vec4 shape;
       uniform vec3 coast;
       uniform float clock,travel;
