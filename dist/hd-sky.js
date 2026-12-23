@@ -397,6 +397,10 @@ const dome=hdUniforms+hdLib+`
    float mu=dot(d,uSun);
    vec3 c=hdSky(d)+uSunE*vec3(.19,.20,.21)*(90.*smoothstep(.999955,.999985,mu)+3.5*pow(max(mu,0.),2600.));
    c=c*(1.-q.a)+q.rgb;
+   // Only water lies below the horizon. The sea hides it, but through the hole
+   // in the lip the lens looks past the surface and into the wave.
+   vec3 deep=mix(vec3(.002,.017,.028),vec3(.010,.105,.125),smoothstep(-.8,.8,d.y));
+   c=mix(deep,c,smoothstep(-.022,-.010,d.y));
    if(under>0.){
      // Below the surface: the sky shrinks into Snell's window, 49 degrees
      // around the zenith, and ripples bend its rim. Outside it the surface
@@ -405,7 +409,6 @@ const dome=hdUniforms+hdLib+`
      q=d.xz*1.333+w*.34;
      float s=length(q),window=d.y>0.?1.-smoothstep(.90,1.03,s):0.;
      vec3 up=vec3(q,sqrt(max(0.,1.-s*s))).xzy;
-     vec3 deep=mix(vec3(.002,.017,.028),vec3(.010,.105,.125),smoothstep(-.8,.8,d.y));
      float beam=max(dot(d,normalize(vec3(uSun.xz/1.333,.70).xzy)),0.);
      deep+=uSunE*vec3(.004,.030,.030)*pow(beam,7.);
      c=mix(c,mix(deep,hdEnvMap(up,4.)*vec3(.16,.52,.56),window),under);
